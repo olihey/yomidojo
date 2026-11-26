@@ -169,6 +169,9 @@ WHERE COALESCE(metadata_provider, 'ANILIST') = :provider AND external_id = :exte
 setCoverPathIfMissing:
 UPDATE series SET cover_path = ? WHERE id = ? AND cover_path IS NULL;
 
+clearCoverPathIfEquals:
+UPDATE series SET cover_path = NULL WHERE id = ? AND cover_path = ?;
+
 -- Library cards: each series with chapter count, read count, and newest chapter time.
 selectLibrary:
 SELECT

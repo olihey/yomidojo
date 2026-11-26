@@ -9,10 +9,8 @@ import com.oliverheyme.yomidojo.core.source.RandomAccessHandle
 import kotlinx.coroutines.withContext
 import okio.buffer
 import org.xmlpull.v1.XmlPullParser
-import java.io.ByteArrayInputStream
-import java.io.InputStream
 import java.io.StringReader
-import java.util.zip.ZipInputStream
+import java.util.zip.Inflater
 
 private fun String.isImageName(): Boolean =
     substringAfterLast('.', "").lowercase() in setOf("jpg", "jpeg", "png", "webp", "gif", "avif", "bmp")
@@ -35,8 +33,11 @@ private fun String.isImageName(): Boolean =
  *   then the exact central-directory range it points at) and then only each page's own bytes,
  *   on demand, as requested.
  *
- * Both feed the same [ZipInputStream]-based decompression, so entry offsets/sizes always come
- * from the central directory, never re-derived from a stream: an earlier version tried to derive
+ * Both feed the same [extractEntry], so entry offsets/sizes/methods always come from the central
+ * directory, never from the local header or a stream. `ZipInputStream` was dropped for this: it
+ * rejects STORED entries that set the data-descriptor flag (bit 3, local sizes zeroed) — exactly
+ * what some downloaders write (all-WebP chapters that showed only black pages). An earlier
+ * version also tried to derive
  * offsets by counting bytes read from a `ZipInputStream`-wrapped counting stream during a single
  * forward pass — that's unreliable, since `ZipInputStream` does its own internal buffered reads
  * that pull ahead of the logical entry boundary, so "bytes consumed from the wrapped stream"
@@ -58,7 +59,7 @@ class CbzArchive private constructor(
     private val entries: List<IndexedEntry>,
     private val knownPageSizes: List<Size>?,
 ) {
-    private data class IndexedEntry(val name: String, val offset: Int, val compressedSize: Int)
+    private data class IndexedEntry(val name: String, val offset: Int, val compressedSize: Int, val uncompressedSize: Int, val method: Int)
 
     val pageCount: Int get() = entries.size
 
@@ -69,22 +70,21 @@ class CbzArchive private constructor(
     /** O(1) either way: the offset already points at that entry's local file header. */
     suspend fun readPage(index: Int): ByteArray {
         val entry = entries[index]
-        return ZipInputStream(backing.openEntryStream(entry)).use { zis ->
-            zis.nextEntry ?: error("no zip entry at offset ${entry.offset}")
-            zis.readBytes()
-        }
+        return extractEntry(backing.readEntrySlice(entry), entry)
     }
 
     fun close() = backing.close()
 
+    /** Returns the bytes from an entry's local file header through (at least) the end of its
+     * data, for [extractEntry]. */
     private interface Backing {
-        suspend fun openEntryStream(entry: IndexedEntry): InputStream
+        suspend fun readEntrySlice(entry: IndexedEntry): ByteArray
         fun close()
     }
 
     private class InMemoryBacking(private val bytes: ByteArray) : Backing {
-        override suspend fun openEntryStream(entry: IndexedEntry): InputStream =
-            ByteArrayInputStream(bytes, entry.offset, bytes.size - entry.offset)
+        override suspend fun readEntrySlice(entry: IndexedEntry): ByteArray =
+            bytes.copyOfRange(entry.offset, minOf(bytes.size, entry.offset + LOCAL_HEADER_SLACK + entry.compressedSize))
         override fun close() {}
     }
 
@@ -93,10 +93,8 @@ class CbzArchive private constructor(
      * positional read per page just to learn their exact lengths first — generous for any
      * real-world CBZ (short filenames, no exotic extra fields). */
     private class RangedBacking(private val handle: RandomAccessHandle) : Backing {
-        override suspend fun openEntryStream(entry: IndexedEntry): InputStream {
-            val sliceLen = LOCAL_HEADER_SLACK + entry.compressedSize
-            return ByteArrayInputStream(handle.readAt(entry.offset.toLong(), sliceLen))
-        }
+        override suspend fun readEntrySlice(entry: IndexedEntry): ByteArray =
+            handle.readAt(entry.offset.toLong(), LOCAL_HEADER_SLACK + entry.compressedSize)
         override fun close() = handle.close()
     }
 
@@ -161,10 +159,7 @@ class CbzArchive private constructor(
         private suspend fun comicInfoPageSizes(rawEntries: List<IndexedEntry>, pageCount: Int, backing: Backing): List<Size>? {
             val comicInfo = rawEntries.find { it.name == "ComicInfo.xml" } ?: return null
             val xml = try {
-                ZipInputStream(backing.openEntryStream(comicInfo)).use { zis ->
-                    if (zis.nextEntry == null) return null
-                    String(zis.readBytes(), Charsets.UTF_8)
-                }
+                String(extractEntry(backing.readEntrySlice(comicInfo), comicInfo), Charsets.UTF_8)
             } catch (t: Exception) {
                 return null
             }
@@ -204,16 +199,48 @@ class CbzArchive private constructor(
             val result = ArrayList<IndexedEntry>(totalEntries)
             repeat(totalEntries) {
                 require(bytes.u32(pos) == CENTRAL_DIR_SIGNATURE) { "bad central directory record at $pos" }
+                val method = bytes.u16(pos + 10)
                 val compressedSize = bytes.u32(pos + 20)
+                val uncompressedSize = bytes.u32(pos + 24)
                 val nameLen = bytes.u16(pos + 28)
                 val extraLen = bytes.u16(pos + 30)
                 val commentLen = bytes.u16(pos + 32)
                 val localHeaderOffset = bytes.u32(pos + 42)
                 val name = String(bytes, pos + 46, nameLen, Charsets.UTF_8)
-                result += IndexedEntry(name, localHeaderOffset, compressedSize)
+                result += IndexedEntry(name, localHeaderOffset, compressedSize, uncompressedSize, method)
                 pos += 46 + nameLen + extraLen + commentLen
             }
             return result
+        }
+
+        /** Decodes one entry from [slice] (its local header onward). Only the local header's name
+         * and extra lengths are read from it — sizes and method come from the central directory,
+         * since a local header with the data-descriptor flag set carries zeros there. */
+        private fun extractEntry(slice: ByteArray, entry: IndexedEntry): ByteArray {
+            require(slice.size >= 30 && slice.u32(0) == LOCAL_HEADER_SIGNATURE) { "no zip entry at offset ${entry.offset}" }
+            val dataStart = 30 + slice.u16(26) + slice.u16(28)
+            require(dataStart + entry.compressedSize <= slice.size) { "zip entry ${entry.name} truncated" }
+            return when (entry.method) {
+                METHOD_STORED -> slice.copyOfRange(dataStart, dataStart + entry.compressedSize)
+                METHOD_DEFLATED -> {
+                    val inflater = Inflater(true)
+                    try {
+                        inflater.setInput(slice, dataStart, entry.compressedSize)
+                        val out = ByteArray(entry.uncompressedSize)
+                        var n = 0
+                        while (n < out.size) {
+                            val read = inflater.inflate(out, n, out.size - n)
+                            if (read == 0 && (inflater.finished() || inflater.needsInput())) break
+                            n += read
+                        }
+                        require(n == out.size) { "zip entry ${entry.name}: inflated $n of ${out.size} bytes" }
+                        out
+                    } finally {
+                        inflater.end()
+                    }
+                }
+                else -> error("zip entry ${entry.name}: unsupported compression method ${entry.method}")
+            }
         }
 
         private fun findEndOfCentralDirectory(bytes: ByteArray): Int {
@@ -227,6 +254,9 @@ class CbzArchive private constructor(
 
         private const val EOCD_SIGNATURE = 0x06054b50
         private const val CENTRAL_DIR_SIGNATURE = 0x02014b50
+        private const val LOCAL_HEADER_SIGNATURE = 0x04034b50
+        private const val METHOD_STORED = 0
+        private const val METHOD_DEFLATED = 8
         private const val MAX_COMMENT_LEN = 65535
         private const val MAX_EOCD_SEARCH_WINDOW = MAX_COMMENT_LEN + 22
         private const val LOCAL_HEADER_SLACK = 512
