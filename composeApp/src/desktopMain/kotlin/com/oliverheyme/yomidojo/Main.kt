@@ -2,12 +2,16 @@ package com.oliverheyme.yomidojo
 
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.window.Window
+import androidx.compose.ui.window.WindowPlacement
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import coil3.ImageLoader
@@ -150,21 +154,38 @@ fun main() {
     )
 
     application {
+        val windowState = rememberWindowState(width = 1100.dp, height = 800.dp)
         Window(
             onCloseRequest = ::exitApplication,
             title = "YomiDojo",
             icon = appIcon,
-            state = rememberWindowState(width = 1100.dp, height = 800.dp),
-            // Keyboard paging in the reader. Arrow keys are physical sides (Right = what the
-            // Android volume-down key does, so RTL still reads right to left); Space and
-            // Page Down always mean "next page in reading order".
+            state = windowState,
+            // Reader keyboard shortcuts (PLAN.md §12a). Arrow keys are physical sides (Right = what
+            // the Android volume-down key does, so RTL still reads right to left); Down and Page
+            // Down always mean "next page in reading order". All of these only act while a chapter
+            // is open (their handlers are null otherwise), so typing elsewhere is unaffected.
             onPreviewKeyEvent = { event ->
                 if (event.type != KeyEventType.KeyDown) return@Window false
+                val fullscreen = windowState.placement == WindowPlacement.Fullscreen
+                fun toggleFullscreen(): Boolean {
+                    windowState.placement = if (fullscreen) WindowPlacement.Floating else WindowPlacement.Fullscreen
+                    return true
+                }
+                // macOS's own full-screen shortcut, anywhere in the app.
+                if (event.key == Key.F && event.isMetaPressed && event.isCtrlPressed) return@Window toggleFullscreen()
+                if (event.isMetaPressed || event.isCtrlPressed || event.isAltPressed) return@Window false
+                val reader = VolumeKeyBus.onReaderCommand ?: return@Window false
                 when (event.key) {
                     Key.DirectionRight -> VolumeKeyBus.onVolumeKey?.invoke(true) == true
                     Key.DirectionLeft -> VolumeKeyBus.onVolumeKey?.invoke(false) == true
-                    Key.PageDown, Key.Spacebar, Key.DirectionDown -> VolumeKeyBus.onPageKey?.invoke(true) == true
+                    Key.PageDown, Key.DirectionDown -> VolumeKeyBus.onPageKey?.invoke(true) == true
                     Key.PageUp, Key.DirectionUp -> VolumeKeyBus.onPageKey?.invoke(false) == true
+                    Key.Spacebar -> reader(ReaderCommand.TOGGLE_OVERLAY)
+                    Key.MoveHome -> reader(ReaderCommand.FIRST_PAGE)
+                    Key.MoveEnd -> reader(ReaderCommand.LAST_PAGE)
+                    Key.F -> toggleFullscreen()
+                    // Leave full screen first, then hide the overlay, then close the chapter.
+                    Key.Escape -> if (fullscreen) toggleFullscreen() else reader(ReaderCommand.CLOSE)
                     else -> false
                 }
             },

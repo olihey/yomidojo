@@ -9,6 +9,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateCentroid
@@ -171,6 +172,20 @@ fun ReaderScreen(
         showChrome = false
     }
 
+    // Desktop keyboard shortcuts (PLAN.md §12a). Escape first hides the overlay, then leaves.
+    DisposableEffect(onBack) {
+        VolumeKeyBus.onReaderCommand = { command ->
+            when (command) {
+                ReaderCommand.TOGGLE_OVERLAY -> showChrome = !showChrome
+                ReaderCommand.CLOSE -> if (showChrome) showChrome = false else onBack()
+                ReaderCommand.FIRST_PAGE -> VolumeKeyBus.onJumpKey?.invoke(false)
+                ReaderCommand.LAST_PAGE -> VolumeKeyBus.onJumpKey?.invoke(true)
+            }
+            true
+        }
+        onDispose { VolumeKeyBus.onReaderCommand = null }
+    }
+
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         if (readingMode == ReadingMode.VERTICAL_CONTINUOUS) {
             ContinuousReader(
@@ -281,9 +296,14 @@ private fun PagedReader(
                     scrollBy(pagerState, scope, if (next) 1 else -1, units.size)
                     true
                 }
+                VolumeKeyBus.onJumpKey = { toEnd ->
+                    scope.launch { pagerState.scrollToPage(if (toEnd) units.size - 1 else 0) }
+                    true
+                }
                 onDispose {
                     VolumeKeyBus.onVolumeKey = null
                     VolumeKeyBus.onPageKey = null
+                    VolumeKeyBus.onJumpKey = null
                 }
             }
 
@@ -455,6 +475,27 @@ private fun ContinuousReader(
             listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index == pageCount && !listState.canScrollForward
         }.first { it }
         onNavigateToChapter(next.id)
+    }
+
+    // Desktop keyboard (PLAN.md §12a): the strip has no pages to snap to, so Down/Space/Page Down
+    // scroll most of a screen (a little overlap keeps your place); Left/Right do nothing here.
+    DisposableEffect(listState, pageCount) {
+        fun scrollScreens(forward: Boolean): Boolean {
+            hasInteracted = true
+            val viewport = listState.layoutInfo.viewportSize.height.toFloat()
+            scope.launch { listState.animateScrollBy(viewport * 0.85f * (if (forward) 1 else -1)) }
+            return true
+        }
+        VolumeKeyBus.onPageKey = { next -> scrollScreens(next) }
+        VolumeKeyBus.onJumpKey = { toEnd ->
+            hasInteracted = true
+            scope.launch { listState.scrollToItem(if (toEnd) pageCount - 1 else 0) }
+            true
+        }
+        onDispose {
+            VolumeKeyBus.onPageKey = null
+            VolumeKeyBus.onJumpKey = null
+        }
     }
 
     Box(Modifier.fillMaxSize()) {
