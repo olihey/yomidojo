@@ -183,7 +183,10 @@ fun ReaderScreen(
             }
             true
         }
-        onDispose { VolumeKeyBus.onReaderCommand = null }
+        // Only clear our own handler: on a chapter switch the next chapter's reader registers
+        // before this one is disposed, and blindly nulling here left every key dead.
+        val mine = VolumeKeyBus.onReaderCommand
+        onDispose { if (VolumeKeyBus.onReaderCommand === mine) VolumeKeyBus.onReaderCommand = null }
     }
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
@@ -305,10 +308,14 @@ private fun PagedReader(
                     scope.launch { pagerState.scrollToPage(if (toEnd) units.size - 1 else 0) }
                     true
                 }
+                val volume = VolumeKeyBus.onVolumeKey
+                val page = VolumeKeyBus.onPageKey
+                val jump = VolumeKeyBus.onJumpKey
                 onDispose {
-                    VolumeKeyBus.onVolumeKey = null
-                    VolumeKeyBus.onPageKey = null
-                    VolumeKeyBus.onJumpKey = null
+                    // Only clear what is still ours -- see the onReaderCommand effect above.
+                    if (VolumeKeyBus.onVolumeKey === volume) VolumeKeyBus.onVolumeKey = null
+                    if (VolumeKeyBus.onPageKey === page) VolumeKeyBus.onPageKey = null
+                    if (VolumeKeyBus.onJumpKey === jump) VolumeKeyBus.onJumpKey = null
                 }
             }
 
@@ -497,9 +504,12 @@ private fun ContinuousReader(
             scope.launch { listState.scrollToItem(if (toEnd) pageCount - 1 else 0) }
             true
         }
+        val page = VolumeKeyBus.onPageKey
+        val jump = VolumeKeyBus.onJumpKey
         onDispose {
-            VolumeKeyBus.onPageKey = null
-            VolumeKeyBus.onJumpKey = null
+            // Only clear what is still ours (the next chapter may have registered already).
+            if (VolumeKeyBus.onPageKey === page) VolumeKeyBus.onPageKey = null
+            if (VolumeKeyBus.onJumpKey === jump) VolumeKeyBus.onJumpKey = null
         }
     }
 
