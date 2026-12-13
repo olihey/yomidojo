@@ -3,7 +3,7 @@ name: Android CI
 # Android-only for now (no Mac — PLAN.md §12). iOS jobs get added at iOS bring-up.
 on:
   push:
-    branches: [ main ]
+    branches: [ master ]
   pull_request:
 
 jobs:
