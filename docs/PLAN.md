@@ -1620,7 +1620,8 @@ instead of `android.util.Xml`. Image decoding is the one per-platform seam insid
   Left/Right = physical sides via `VolumeKeyBus.onVolumeKey`; Up/Down and Page Up/Down = reading
   order via `onPageKey` (webtoon mode: scroll ~85% of a screen); **Space = show/hide the
   overlay** (it used to turn the page); Home/End = first/last page (`onJumpKey`); F or
-  Cmd+Ctrl+F = full screen; Escape = leave full screen, then hide the overlay, then close the
+  Cmd+Ctrl+F = full screen; paging keys (and Android's volume keys) step from the last page onto
+  the next-chapter preview, which opens the next chapter; Escape = leave full screen, then hide the overlay, then close the
   chapter. Reader-only keys act only while `onReaderCommand` is set (a chapter is open), so
   typing in text fields elsewhere is unaffected; keys with Cmd/Ctrl/Alt pass through.
 - `LocalFileMangaSource` — plain folders, absolute paths as locators, FileChannel range reads.

@@ -284,16 +284,21 @@ private fun PagedReader(
                 }
             }
 
+            // Keys (volume on Android, keyboard on desktop) may step one past the last page onto
+            // the next-chapter preview, which then switches chapters like a swipe there does.
+            // Taps stay clamped to the real pages.
+            fun keyPageLimit() = if (nextChapter != null) units.size + 1 else units.size
+
             DisposableEffect(readingDirectionRtl, isVertical) {
                 VolumeKeyBus.onVolumeKey = { down ->
                     // "Down" always turns to the next page in reading order — vertical top-to-bottom
                     // has no reversed direction; horizontal still respects LTR/RTL.
                     val forward = if (isVertical) down else (if (readingDirectionRtl) !down else down)
-                    scrollBy(pagerState, scope, if (forward) 1 else -1, units.size)
+                    scrollBy(pagerState, scope, if (forward) 1 else -1, keyPageLimit())
                     true
                 }
                 VolumeKeyBus.onPageKey = { next ->
-                    scrollBy(pagerState, scope, if (next) 1 else -1, units.size)
+                    scrollBy(pagerState, scope, if (next) 1 else -1, keyPageLimit())
                     true
                 }
                 VolumeKeyBus.onJumpKey = { toEnd ->
