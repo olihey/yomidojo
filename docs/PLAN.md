@@ -1662,6 +1662,12 @@ lists what the code needs; the first real-Mac `.dmg` crashed on launch with
 `suggestRuntimeModules` when adding JVM dependencies. Verified on Oli's Mac 2026-12-13: the
 `.dmg` builds (Homebrew JDK 17 with `checkJdkVendor=false`), installs and launches.
 
+**App icon.** `composeApp/icons/YomiDojo.icns` (bundle icon) and desktop resource
+`yomidojo-icon.png` (window icon for `./gradlew run`) are generated from
+`docs/app-icon-source.png`, placed on Apple's grid (824px rounded square, radius 185, centred on a
+transparent 1024 canvas). Before this the `.app` showed the generic Java icon. Regenerate both
+when the source artwork changes.
+
 **Verified 2026-12-13** (Linux, Xvfb): app launches, local folder picked, CBZ series scanned with
 covers, reader shows two-up RTL spreads, click and keyboard paging work. Second step, same setup:
 PDF covers and pages, a real Samba share (scan, covers, webtoon slices), and the loopback OAuth

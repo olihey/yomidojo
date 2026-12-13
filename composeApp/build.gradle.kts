@@ -271,6 +271,9 @@ compose.desktop {
             packageVersion = "1.0.0"
             macOS {
                 bundleID = "com.oliverheyme.yomidojo"
+                // Generated from docs/app-icon-source.png on Apple's icon grid (824px rounded
+                // square on a 1024 canvas). Without it the .app shows the generic Java icon.
+                iconFile.set(project.file("icons/YomiDojo.icns"))
             }
         }
     }

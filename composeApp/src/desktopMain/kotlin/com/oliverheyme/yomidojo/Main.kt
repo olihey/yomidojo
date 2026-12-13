@@ -5,6 +5,8 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.painter.BitmapPainter
+import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
@@ -151,6 +153,7 @@ fun main() {
         Window(
             onCloseRequest = ::exitApplication,
             title = "YomiDojo",
+            icon = appIcon,
             state = rememberWindowState(width = 1100.dp, height = 800.dp),
             // Keyboard paging in the reader. Arrow keys are physical sides (Right = what the
             // Android volume-down key does, so RTL still reads right to left); Space and
@@ -277,4 +280,12 @@ private fun chooseFile(title: String, suggestedName: String?, mode: Int): File? 
     val dir = dialog.directory ?: return null
     val file = dialog.file ?: return null
     return File(dir, file)
+}
+
+/** Window/dock icon when run outside the packaged .app (e.g. `./gradlew run`); the .app itself
+ * uses icons/YomiDojo.icns. Same artwork, from docs/app-icon-source.png. */
+private val appIcon: BitmapPainter? by lazy {
+    Thread.currentThread().contextClassLoader?.getResourceAsStream("yomidojo-icon.png")?.use { stream ->
+        BitmapPainter(org.jetbrains.skia.Image.makeFromEncoded(stream.readBytes()).toComposeImageBitmap())
+    }
 }
