@@ -122,6 +122,24 @@ fun ReaderScreen(
     // or Your Page), not every chapter switch mid-read.
     showChromeInitially: Boolean = true,
 ) {
+    // Claimed before anything else (even the loading state) so the newest reader owns the keys.
+    val keyOwner = remember { Any() }
+    DisposableEffect(keyOwner) {
+        VolumeKeyBus.owner = keyOwner
+        onDispose { if (VolumeKeyBus.owner === keyOwner) VolumeKeyBus.owner = null }
+    }
+    androidx.compose.runtime.CompositionLocalProvider(LocalReaderKeyOwner provides keyOwner) {
+        ReaderScreenContent(viewModel, onBack, onNavigateToChapter, showChromeInitially)
+    }
+}
+
+@Composable
+private fun ReaderScreenContent(
+    viewModel: ReaderViewModel,
+    onBack: () -> Unit,
+    onNavigateToChapter: (String) -> Unit,
+    showChromeInitially: Boolean,
+) {
     val pageCount by viewModel.pageCount.collectAsState()
     val wideFlags by viewModel.wideFlags.collectAsState()
     val pageAspectRatios by viewModel.pageAspectRatios.collectAsState()
@@ -173,11 +191,14 @@ fun ReaderScreen(
     }
 
     // Desktop keyboard shortcuts (PLAN.md §12a). Escape first hides the overlay, then leaves.
-    DisposableEffect(onBack) {
+    val currentOnBack by androidx.compose.runtime.rememberUpdatedState(onBack)
+    val keyOwner = LocalReaderKeyOwner.current
+    DisposableEffect(keyOwner) {
+        if (VolumeKeyBus.owner !== keyOwner) return@DisposableEffect onDispose {}
         VolumeKeyBus.onReaderCommand = { command ->
             when (command) {
                 ReaderCommand.TOGGLE_OVERLAY -> showChrome = !showChrome
-                ReaderCommand.CLOSE -> if (showChrome) showChrome = false else onBack()
+                ReaderCommand.CLOSE -> if (showChrome) showChrome = false else currentOnBack()
                 ReaderCommand.FIRST_PAGE -> VolumeKeyBus.onJumpKey?.invoke(false)
                 ReaderCommand.LAST_PAGE -> VolumeKeyBus.onJumpKey?.invoke(true)
             }
@@ -292,7 +313,9 @@ private fun PagedReader(
             // Taps stay clamped to the real pages.
             fun keyPageLimit() = if (nextChapter != null) units.size + 1 else units.size
 
+            val keyOwner = LocalReaderKeyOwner.current
             DisposableEffect(readingDirectionRtl, isVertical) {
+                if (VolumeKeyBus.owner !== keyOwner) return@DisposableEffect onDispose {}
                 VolumeKeyBus.onVolumeKey = { down ->
                     // "Down" always turns to the next page in reading order — vertical top-to-bottom
                     // has no reversed direction; horizontal still respects LTR/RTL.
@@ -491,7 +514,9 @@ private fun ContinuousReader(
 
     // Desktop keyboard (PLAN.md §12a): the strip has no pages to snap to, so Down/Space/Page Down
     // scroll most of a screen (a little overlap keeps your place); Left/Right do nothing here.
+    val keyOwner = LocalReaderKeyOwner.current
     DisposableEffect(listState, pageCount) {
+        if (VolumeKeyBus.owner !== keyOwner) return@DisposableEffect onDispose {}
         fun scrollScreens(forward: Boolean): Boolean {
             hasInteracted = true
             val viewport = listState.layoutInfo.viewportSize.height.toFloat()

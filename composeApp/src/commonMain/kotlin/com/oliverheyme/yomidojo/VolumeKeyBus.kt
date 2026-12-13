@@ -6,6 +6,11 @@ package com.oliverheyme.yomidojo
  * registers a handler while visible; `true` return means "consumed, don't adjust volume".
  */
 object VolumeKeyBus {
+    /** The reader that owns the keys. During an in-reader chapter switch the outgoing and the
+     * incoming reader are both on screen for the cross-fade, and the outgoing one can recompose
+     * and re-run its effects after the new one registered -- stealing the keys and then clearing
+     * them when it goes away. Only the owner (the newest reader) may install handlers. */
+    var owner: Any? = null
     var onVolumeKey: ((down: Boolean) -> Boolean)? = null
 
     /** Desktop keyboard paging (PLAN.md §12a): `next` is always the next page in reading order,
@@ -23,3 +28,6 @@ object VolumeKeyBus {
 }
 
 enum class ReaderCommand { TOGGLE_OVERLAY, CLOSE, FIRST_PAGE, LAST_PAGE }
+
+/** Which reader composition this is, compared against [VolumeKeyBus.owner]. */
+val LocalReaderKeyOwner = androidx.compose.runtime.staticCompositionLocalOf<Any> { Any() }
