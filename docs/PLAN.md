@@ -1621,11 +1621,29 @@ instead of `android.util.Xml`. Image decoding is the one per-platform seam insid
 - Material icons now come from `org.jetbrains.compose.material:material-icons-core` in
   `commonMain` (Android already got them transitively; desktop/iOS didn't).
 
-**Not on desktop yet (seams are null/stubbed, UI hides what it can):** SMB, OneDrive and Google
-Drive sources (all JVM-friendly — smbj/OkHttp — and mostly need moving to a shared JVM source
-set plus a desktop OAuth loopback flow), Google Drive sync, PDF (PDFBox or Pdfium over JNA),
-credential storage (macOS Keychain), background scans (a timer while the app is open), and
-sliced pages re-decode the whole image per slice (no region-decoder cache yet).
+**Feature parity (2026-12-13, second step).** Everything except periodic background work:
+- **Shared sources:** `SmbMangaSource`, `OneDriveMangaSource`/`OneDriveGraph` and
+  `GoogleDriveMangaSource` moved unchanged to composeApp's `jvmSharedMain` (smbj/OkHttp/Ktor are
+  plain JVM). Desktop factories: `DesktopSmb/OneDrive/GoogleDriveSourceFactory`.
+- **Sign-in:** `OAuthTokenProvider` (core:sync `commonMain`) is the token seam; Android's
+  `AppAuthManager` implements it, desktop's `LoopbackOAuthManager` (RFC 8252: system browser +
+  one-shot loopback HTTP server + PKCE, refresh on expiry) does too. Google uses `127.0.0.1` with
+  the same Desktop-app client id; **Microsoft needs `http://localhost` added as a redirect URI on
+  the Azure registration** ("Mobile and desktop applications"), any port is then accepted. Client
+  ids reach the desktop app as `-Dyomidojo.*` launcher flags from `local.properties`.
+- **Secrets:** `SecretStore` (core:sync desktop) — macOS Keychain via java-keyring, falling back to
+  an 0600 file under the app data dir where no keyring exists (Linux dev boxes). Holds OAuth tokens
+  and the SMB password.
+- **Sync:** `GoogleDriveSyncBackend` moved to core:sync `jvmSharedMain` and takes an
+  `OAuthTokenProvider`. Desktop syncs on launch, on window focus and after progress changes
+  (`ProgressSyncScheduler`). **No periodic background scans or syncs on desktop** (Oli,
+  2026-12-13); the Settings toggle only records the preference there.
+- **PDF:** desktop `PdfPageProvider` on Apache PDFBox 3 (same surface as the Pdfium one);
+  `PdfFileCache` moved to `jvmSharedMain`. Covers render page 0 and JPEG-encode via Skia.
+- **Tall pages:** `DecodedImageCache` keeps the decoded Skia image of the last two sliced pages so
+  their bands share one decode (the desktop `RegionDecoderCache`).
+
+Still open: a Developer ID signature + notarization for the `.dmg` (Gatekeeper warns today).
 
 **Runtime modules.** The `.dmg` bundles a jlink-trimmed JRE, so `nativeDistributions.modules(...)`
 lists what the code needs; the first real-Mac `.dmg` crashed on launch with
@@ -1634,7 +1652,10 @@ lists what the code needs; the first real-Mac `.dmg` crashed on launch with
 `.dmg` builds (Homebrew JDK 17 with `checkJdkVendor=false`), installs and launches.
 
 **Verified 2026-12-13** (Linux, Xvfb): app launches, local folder picked, CBZ series scanned with
-covers, reader shows two-up RTL spreads, click and keyboard paging work. Not yet run on a Mac.
+covers, reader shows two-up RTL spreads, click and keyboard paging work. Second step, same setup:
+PDF covers and pages, a real Samba share (scan, covers, webtoon slices), and the loopback OAuth
+flow against a scripted token endpoint (`LoopbackOAuthManagerTest`). Real Google/Microsoft
+sign-in still needs a run on the Mac with the client ids in `local.properties`.
 
 ---
 

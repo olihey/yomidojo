@@ -32,6 +32,10 @@ kotlin {
         commonTest.dependencies {
             implementation(libs.kotlin.test)
         }
+        getByName("desktopMain").dependencies {
+            // PDF chapters on desktop (PLAN.md §12a) -- pure Java, renders via AWT.
+            implementation(libs.pdfbox)
+        }
         androidMain.dependencies {
             // PDF chapters (PLAN.md §16) — Android-only Pdfium binding; the iOS actual of
             // pageProviderFor will use PDFKit or Pdfium-via-cinterop at bring-up instead.

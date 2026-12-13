@@ -63,7 +63,7 @@ private val debugJsonParser = Json { ignoreUnknownKeys = true }
  * `ProgressSyncCoordinator` constructor params) is enough.
  */
 class GoogleDriveSyncBackend(
-    private val auth: GoogleAuthManager,
+    private val auth: OAuthTokenProvider,
     private val client: HttpClient = HttpClient {
         install(ContentNegotiation) { json(Json { ignoreUnknownKeys = true }) }
         expectSuccess = false

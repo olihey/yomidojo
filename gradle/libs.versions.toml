@@ -45,6 +45,8 @@ appauth = "0.11.1"
 # maintenance line for the same Kotlin reason: 2.0+ is compiled with Kotlin 2.3 (metadata
 # unreadable by our 2.1 compiler); 1.0.35 is that line's latest (still maintained, late 2025).
 pdfiumandroid = "1.0.35"
+pdfbox = "3.0.8"
+javaKeyring = "1.0.4"
 
 [libraries]
 # Material icons stopped shipping with Compose Multiplatform after 1.7.x; on Android this resolves
@@ -92,6 +94,8 @@ androidx-security-crypto = { module = "androidx.security:security-crypto", versi
 # OAuth2/PKCE (Android-only — Google Drive sync, PLAN.md §10)
 appauth = { module = "net.openid:appauth", version.ref = "appauth" }
 # Pdfium binding (Android-only — PDF chapters, PLAN.md §16)
+pdfbox = { module = "org.apache.pdfbox:pdfbox", version.ref = "pdfbox" }
+java-keyring = { module = "com.github.javakeyring:java-keyring", version.ref = "javaKeyring" }
 pdfiumandroid = { module = "io.legere:pdfiumandroid", version.ref = "pdfiumandroid" }
 # CMP androidx
 androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "androidx-activityCompose" }

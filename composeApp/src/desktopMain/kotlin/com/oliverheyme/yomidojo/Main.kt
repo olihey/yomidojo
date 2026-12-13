@@ -22,7 +22,21 @@ import com.oliverheyme.yomidojo.core.metadata.KitsuMetadataProvider
 import com.oliverheyme.yomidojo.core.scanner.LibraryScanner
 import com.russhwolf.settings.PreferencesSettings
 import io.ktor.client.HttpClient
+import androidx.compose.runtime.LaunchedEffect
+import com.oliverheyme.yomidojo.core.sync.DesktopGoogleAuthManager
+import com.oliverheyme.yomidojo.core.sync.DesktopMicrosoftAuthManager
+import com.oliverheyme.yomidojo.core.sync.GoogleDriveSyncBackend
+import com.oliverheyme.yomidojo.core.sync.NoOpFavoritesBackend
+import com.oliverheyme.yomidojo.core.sync.NoOpMetadataAliasBackend
+import com.oliverheyme.yomidojo.core.sync.OAuthTokenProvider
+import com.oliverheyme.yomidojo.core.sync.SecretStore
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import java.awt.event.WindowAdapter
+import java.awt.event.WindowEvent
 import okio.Path.Companion.toOkioPath
 import java.awt.FileDialog
 import java.awt.Frame
@@ -31,12 +45,27 @@ import java.util.prefs.Preferences
 import javax.swing.JFileChooser
 
 /**
- * Desktop (macOS) entry point (PLAN.md §12a): the desktop twin of MainActivity's wiring. Local
- * folders only for now; SMB, OneDrive, Google Drive, PDF and Google sync are null/stubbed seams
- * here and arrive in later steps.
+ * Desktop (macOS) entry point (PLAN.md §12a): the desktop twin of MainActivity's wiring. Same
+ * sources (local folders, SMB, OneDrive, Google Drive), PDF, and Google Drive sync; sign-in goes
+ * through the system browser and tokens/passwords live in the macOS Keychain. No periodic
+ * background scans or syncs (Oli, 2026-12-13): sync runs on launch, on window focus, and after
+ * progress changes, like the Android app's foreground triggers.
  */
 fun main() {
     val dirs = AppDirs.resolve()
+    val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    val secrets = SecretStore(File(dirs.data, "secrets"))
+
+    // OAuth client ids come from local.properties via the launcher's -D flags (build.gradle.kts).
+    val googleAuth = DesktopGoogleAuthManager(
+        clientId = System.getProperty("yomidojo.google.clientId").orEmpty(),
+        clientSecret = System.getProperty("yomidojo.google.clientSecret")?.ifBlank { null },
+        store = secrets,
+    )
+    val microsoftAuth = DesktopMicrosoftAuthManager(
+        clientId = System.getProperty("yomidojo.microsoft.clientId").orEmpty(),
+        store = secrets,
+    )
 
     val localSource = LocalFileMangaSource()
     val source = ConfigurableMangaSource(localSource)
@@ -48,13 +77,13 @@ fun main() {
     val imageLoader = ImageLoader.Builder(PlatformContext.INSTANCE)
         .components {
             add(Keyer<MangaCover> { cover, _: Options -> cover.cacheKey })
-            add(DesktopCoverFetcher.Factory(source, repository, coversDir))
+            add(DesktopCoverFetcher.Factory(source, repository, coversDir, pdfCacheDir))
             add(
                 Keyer<MangaPage> { page, _: Options ->
                     if (page.sliceCount > 1) "${page.model}#${page.index}@${page.slice}/${page.sliceCount}" else "${page.model}#${page.index}"
                 },
             )
-            add(DesktopPageFetcher.Factory(source))
+            add(DesktopPageFetcher.Factory(source, pdfCacheDir))
         }
         .diskCache {
             DiskCache.Builder()
@@ -75,24 +104,47 @@ fun main() {
     val enricher = MetadataEnricher(
         repository, { metadataProviders.get(appPrefs.metadataProvider.value) }, metadataProviders::byName, coverClient, coversDir,
     )
+
+    val syncState = MutableStateFlow<SyncState>(if (googleAuth.isSignedIn()) SyncState.SignedIn else SyncState.SignedOut)
+    val oneDriveAuthState = MutableStateFlow<OneDriveAuthState>(
+        if (microsoftAuth.isSignedIn()) OneDriveAuthState.SignedIn else OneDriveAuthState.SignedOut,
+    )
+    val runSync: suspend () -> Unit = { runSyncIfEnabled(appPrefs, googleAuth, repository) }
+    val syncScheduler = ProgressSyncScheduler(appScope) { runSync() }
+    val drive = { GoogleDriveSyncBackend(googleAuth) }
+
     val viewModel = LibraryViewModel(
         repository, LibraryScanner(source), source, localSource,
-        smbSourceFactory = null, oneDriveSourceFactory = null, googleDriveSourceFactory = null,
+        smbSourceFactory = DesktopSmbSourceFactory(secrets),
+        oneDriveSourceFactory = DesktopOneDriveSourceFactory(microsoftAuth),
+        googleDriveSourceFactory = DesktopGoogleDriveSourceFactory(googleAuth),
         prefs = prefs, enricher = enricher, appPreferences = appPrefs, coversDir = coversDir,
         clearImageCache = { imageLoader.diskCache?.clear(); imageLoader.memoryCache?.clear() },
+        requestSync = syncScheduler::requestSync,
         statusRefresher = StatusRefresher(repository, metadataProviders::byName, appPrefs),
     )
-    // Google Drive sync needs a desktop OAuth flow (loopback redirect) first -- signed out for now.
-    val syncState = MutableStateFlow<SyncState>(SyncState.SignedOut)
     val graph = AppGraph(
         repository, source, viewModel, readerPrefs, appPrefs,
         metadataProviders, enricher, coverClient, coversDir, pdfCacheDir, syncState,
+        requestSync = syncScheduler::requestSync,
+        syncNow = runSync,
+        // No periodic background sync on desktop; the toggle just records the preference.
+        onBackgroundSyncEnabledChanged = { enabled -> appPrefs.setBackgroundSyncEnabled(enabled) },
+        fetchProgressJson = { if (googleAuth.isSignedIn()) drive().fetchRawProgressJson() else null },
+        fetchMetadataAliasesJson = { if (googleAuth.isSignedIn()) drive().fetchRawMetadataAliasesJson() else null },
+        fetchFavoritesJson = { if (googleAuth.isSignedIn()) drive().fetchRawFavoritesJson() else null },
+        clearProgressJson = { if (googleAuth.isSignedIn()) drive().clearProgress() },
+        clearMetadataAliasesJson = { if (googleAuth.isSignedIn()) drive().clearMetadataAliases() },
+        clearFavoritesJson = { if (googleAuth.isSignedIn()) drive().clearFavorites() },
         exportJsonFile = { fileName, content ->
             chooseFile("Export", fileName, FileDialog.SAVE)?.writeText(content)
         },
         pickJsonFile = {
             chooseFile("Import", null, FileDialog.LOAD)?.let { runCatching { it.readText() }.getOrNull() }
         },
+        importProgressJson = { json -> if (googleAuth.isSignedIn()) drive().pushRawProgressJson(json) },
+        importMetadataAliasesJson = { json -> if (googleAuth.isSignedIn()) drive().pushRawMetadataAliasesJson(json) },
+        importFavoritesJson = { json -> if (googleAuth.isSignedIn()) drive().pushRawFavoritesJson(json) },
     )
 
     application {
@@ -114,15 +166,68 @@ fun main() {
                 }
             },
         ) {
+            // Foreground sync: on launch and whenever the window regains focus (Android's onStart).
+            LaunchedEffect(window) {
+                appScope.launch { runSync() }
+                window.addWindowFocusListener(object : WindowAdapter() {
+                    override fun windowGainedFocus(e: WindowEvent?) { appScope.launch { runSync() } }
+                })
+            }
             App(
                 graph,
                 onPickFolder = {
                     chooseFolder()?.let { folder -> viewModel.onFolderPicked(folder.absolutePath, folder.name) }
                 },
-                onSignIn = { syncState.value = SyncState.Error("Google sync isn't available in the Mac app yet") },
+                onSignIn = {
+                    if (!googleAuth.isConfigured) {
+                        syncState.value = SyncState.Error("Google sync isn't set up yet — see local.properties")
+                    } else {
+                        syncState.value = SyncState.SigningIn
+                        appScope.launch {
+                            val outcome = googleAuth.signIn()
+                            syncState.value = outcome.fold(
+                                onSuccess = { appPrefs.setSyncEnabled(true); SyncState.SignedIn },
+                                onFailure = { SyncState.Error(it.message ?: "Sign-in failed") },
+                            )
+                            if (outcome.isSuccess) runSync()
+                        }
+                    }
+                },
+                onSignOut = { googleAuth.signOut(); appPrefs.setSyncEnabled(false); syncState.value = SyncState.SignedOut },
+                oneDriveAuthState = oneDriveAuthState,
+                onOneDriveSignIn = {
+                    if (!microsoftAuth.isConfigured) {
+                        oneDriveAuthState.value = OneDriveAuthState.Error("OneDrive isn't set up yet — see local.properties")
+                    } else {
+                        oneDriveAuthState.value = OneDriveAuthState.SigningIn
+                        appScope.launch {
+                            oneDriveAuthState.value = microsoftAuth.signIn().fold(
+                                onSuccess = { OneDriveAuthState.SignedIn },
+                                onFailure = { OneDriveAuthState.Error(it.message ?: "Sign-in failed") },
+                            )
+                        }
+                    }
+                },
+                googleDriveSourceFactory = DesktopGoogleDriveSourceFactory(googleAuth),
             )
         }
     }
+}
+
+/** Same guard and backend wiring as MainActivity.runSyncIfEnabled (PLAN.md §10). */
+private suspend fun runSyncIfEnabled(appPrefs: AppPreferences, auth: OAuthTokenProvider, repository: LibraryRepository) {
+    if (!appPrefs.syncEnabled.value || !auth.isSignedIn()) return
+    val driveBackend = GoogleDriveSyncBackend(auth)
+    val aliasBackend = if (appPrefs.metadataAliasSyncEnabled.value) driveBackend else NoOpMetadataAliasBackend
+    val onAliasSyncCompleted: () -> Unit = { if (appPrefs.metadataAliasSyncEnabled.value) appPrefs.recordMetadataAliasSyncCompleted() }
+    val favoritesBackend = if (appPrefs.favoriteSyncEnabled.value) driveBackend else NoOpFavoritesBackend
+    val onFavoriteSyncCompleted: () -> Unit = { if (appPrefs.favoriteSyncEnabled.value) appPrefs.recordFavoriteSyncCompleted() }
+    runCatching {
+        ProgressSyncCoordinator(
+            repository, driveBackend, aliasBackend, appPrefs::recordSyncCompleted, onAliasSyncCompleted,
+            favoritesBackend, onFavoriteSyncCompleted,
+        ).sync()
+    }.onFailure { t -> System.err.println("YomiDojo: foreground sync failed: $t") }
 }
 
 /** Where the app keeps its database, covers and caches, following each OS's convention. */
