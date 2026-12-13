@@ -47,6 +47,10 @@ appauth = "0.11.1"
 pdfiumandroid = "1.0.35"
 
 [libraries]
+# Material icons stopped shipping with Compose Multiplatform after 1.7.x; on Android this resolves
+# to the androidx artifact material3 already pulls in. Needed explicitly for the desktop/iOS targets.
+cmp-material-icons-core = { module = "org.jetbrains.compose.material:material-icons-core", version = "1.7.3" }
+kotlinx-coroutines-swing = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-swing", version.ref = "coroutines" }
 # coroutines
 kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "coroutines" }
 kotlinx-coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "coroutines" }

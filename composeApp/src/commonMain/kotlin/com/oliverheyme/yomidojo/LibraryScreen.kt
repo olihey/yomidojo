@@ -92,8 +92,12 @@ fun LibraryScreen(
         AddSourceChooserDialog(
             onDismiss = { showAddSourceChooser = false },
             onPickLocalFolder = { showAddSourceChooser = false; onPickFolder() },
-            onPickSmbShare = { showAddSourceChooser = false; showSmbDialog = true },
-            onPickOneDrive = { showAddSourceChooser = false; showOneDriveDialog = true },
+            onPickSmbShare = if (viewModel.supportsSmb) {
+                { showAddSourceChooser = false; showSmbDialog = true }
+            } else null,
+            onPickOneDrive = if (viewModel.supportsOneDrive) {
+                { showAddSourceChooser = false; showOneDriveDialog = true }
+            } else null,
             onPickGoogleDrive = if (googleDriveSourceFactory != null) {
                 { showAddSourceChooser = false; showGoogleDriveDialog = true }
             } else null,

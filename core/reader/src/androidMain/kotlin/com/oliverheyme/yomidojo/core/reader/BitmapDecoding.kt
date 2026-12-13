@@ -3,6 +3,8 @@ package com.oliverheyme.yomidojo.core.reader
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 
 /** Downsample to the requested target (PLAN.md §8 memory strategy) instead of decoding full-res. */
 fun decodeSampled(bytes: ByteArray, maxWidthPx: Int, maxHeightPx: Int): Bitmap {
@@ -17,7 +19,10 @@ fun decodeSampled(bytes: ByteArray, maxWidthPx: Int, maxHeightPx: Int): Bitmap {
         ?: error("failed to decode page")
 }
 
-internal fun decodeBoundsSize(bytes: ByteArray): Size {
+internal actual fun decodeSampledImageBitmap(bytes: ByteArray, maxWidthPx: Int, maxHeightPx: Int): ImageBitmap =
+    decodeSampled(bytes, maxWidthPx, maxHeightPx).asImageBitmap()
+
+internal actual fun decodeBoundsSize(bytes: ByteArray): Size {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
     return Size(bounds.outWidth.toFloat(), bounds.outHeight.toFloat())

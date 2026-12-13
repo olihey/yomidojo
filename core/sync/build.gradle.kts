@@ -6,6 +6,8 @@ plugins {
 
 kotlin {
     androidTarget()
+    // macOS/desktop app (PLAN.md §12a) -- Compose Desktop on the JVM.
+    jvm("desktop")
     iosX64()
     iosArm64()
     iosSimulatorArm64()
@@ -28,6 +30,7 @@ kotlin {
             // persists the SMB password: EncryptedSharedPreferences, AES256-GCM via Keystore.
             implementation(libs.androidx.security.crypto)
         }
+        getByName("desktopMain").dependencies { implementation(libs.ktor.client.okhttp) }
         commonTest.dependencies { implementation(libs.kotlin.test) }
     }
 }

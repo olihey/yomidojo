@@ -26,3 +26,7 @@ jobs:
 
       - name: Assemble Android debug APK
         run: ./gradlew :composeApp:assembleDebug --stacktrace
+
+      # macOS app (PLAN.md §12a) -- the desktop target compiles on Linux; .dmg packaging needs a Mac.
+      - name: Compile and test desktop (macOS) app
+        run: ./gradlew :composeApp:compileKotlinDesktop desktopTest --stacktrace

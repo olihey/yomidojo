@@ -21,6 +21,9 @@ This document reflects every decision settled so far.
 > - **Build target now:** **Android only** — no Mac available yet. iOS stays a *designed-for*
 >   target (all logic in `commonMain`, nothing Android-locked); it gets built and verified once
 >   a Mac + Xcode + CI runner exists. See §12.
+> - **macOS app (2026-12-13):** a **Compose Desktop (JVM) target**, not iOS-on-Mac, SwiftUI, or the
+>   Android app on Mac. Same shared UI and core; Android-only pieces get desktop `actual`s. Builds
+>   and runs on any desktop OS; only `.dmg` packaging/signing needs a Mac. See §12a.
 
 ---
 
@@ -1587,6 +1590,45 @@ unmatched series still sync on normalized title.
   scoped bookmarks; no device-wide scan.
 - **iOS background execution is restrictive** — scanning and sync are foreground/
   opportunistic; Android can use WorkManager.
+
+---
+
+## 12a. macOS desktop app (started 2026-12-13)
+
+**Route chosen:** a `jvm("desktop")` Kotlin target on every module plus Compose Desktop in
+`composeApp`, packaged as a `.dmg` (`./gradlew :composeApp:packageDmg`, on a Mac). Rejected:
+running the iOS build on Apple Silicon (needs the whole deferred iOS bring-up first and feels
+like an iPad app), native SwiftUI over a shared core (throws away the shared Compose UI), and
+the Android app on Mac (Macs don't run APKs).
+
+**Shared JVM code.** `core:domain`, `core:reader` and `core:scanner` have a `jvmSharedMain`
+source set (Android + desktop, `applyDefaultHierarchyTemplate()` + `dependsOn`) for code that
+was in `androidMain` but is really plain JVM: `java.time`/`UUID`/`Normalizer` actuals,
+`CbzArchive` (+ `CbzArchiveCache`), `CbzPageProvider`, `ImageDirPageProvider`, ComicInfo
+reading. `CbzArchive`'s ComicInfo page sizes now parse with `javax.xml` DOM (DOCTYPE refused)
+instead of `android.util.Xml`. Image decoding is the one per-platform seam inside it
+(`decodeSampledImageBitmap`/`decodeBoundsSize`: BitmapFactory on Android, Skia on desktop).
+
+**Desktop pieces (`desktopMain`).**
+- `Main.kt` — the MainActivity twin: wiring, window, keyboard paging (arrows = physical sides
+  via `VolumeKeyBus.onVolumeKey`; Space/Page Up/Down = reading order via `onPageKey`).
+- `LocalFileMangaSource` — plain folders, absolute paths as locators, FileChannel range reads.
+  Folder picker: native macOS `FileDialog` in directory mode, Swing chooser elsewhere.
+- `DesktopPageFetcher`/`DesktopCoverFetcher` — Coil fetchers on Skia, incl. tall-page slicing.
+- SQLite via `JdbcSqliteDriver` (schema create/migrate by `user_version`); settings via
+  `java.util.prefs`; data in `~/Library/Application Support/YomiDojo`, caches in
+  `~/Library/Caches/YomiDojo` (`~/.yomidojo` on other OSes).
+- Material icons now come from `org.jetbrains.compose.material:material-icons-core` in
+  `commonMain` (Android already got them transitively; desktop/iOS didn't).
+
+**Not on desktop yet (seams are null/stubbed, UI hides what it can):** SMB, OneDrive and Google
+Drive sources (all JVM-friendly — smbj/OkHttp — and mostly need moving to a shared JVM source
+set plus a desktop OAuth loopback flow), Google Drive sync, PDF (PDFBox or Pdfium over JNA),
+credential storage (macOS Keychain), background scans (a timer while the app is open), and
+sliced pages re-decode the whole image per slice (no region-decoder cache yet).
+
+**Verified 2026-12-13** (Linux, Xvfb): app launches, local folder picked, CBZ series scanned with
+covers, reader shows two-up RTL spreads, click and keyboard paging work. Not yet run on a Mac.
 
 ---
 

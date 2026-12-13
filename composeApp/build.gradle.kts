@@ -1,3 +1,4 @@
+import org.jetbrains.compose.desktop.application.dsl.TargetFormat
 import java.util.Properties
 
 plugins {
@@ -68,6 +69,10 @@ val releaseKeyPassword = localProperties.getProperty("RELEASE_KEY_PASSWORD", "")
 kotlin {
     androidTarget()
 
+    // macOS app (PLAN.md §12a): Compose Desktop on the JVM, packaged as a .dmg. Builds and runs
+    // on any desktop OS for development; packaging/signing the .dmg needs a Mac.
+    jvm("desktop")
+
     // iOS targets declared so shared UI keeps compiling-on-paper; the framework is
     // wired into iosApp/ at iOS bring-up (PLAN.md §12, §16).
     listOf(iosX64(), iosArm64(), iosSimulatorArm64()).forEach { target ->
@@ -84,6 +89,7 @@ kotlin {
             implementation(compose.material3)
             implementation(compose.ui)
             implementation(compose.components.resources)
+            implementation(libs.cmp.material.icons.core)
 
             implementation(project(":core:domain"))
             implementation(project(":core:data"))
@@ -119,6 +125,13 @@ kotlin {
             implementation(libs.ktor.serialization.json)
             implementation(libs.kotlinx.serialization.json)
             implementation(libs.okhttp)
+        }
+        getByName("desktopMain").dependencies {
+            implementation(compose.desktop.currentOs)
+            // Dispatchers.Main for the desktop app (Swing's event thread).
+            implementation(libs.kotlinx.coroutines.swing)
+            implementation(libs.ktor.client.okhttp)
+            implementation(libs.coil.network.ktor)
         }
         getByName("androidUnitTest").dependencies {
             implementation(libs.kotlin.test)
@@ -208,5 +221,19 @@ android {
         // in this environment to pin Kotlin down to 11 instead).
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+    }
+}
+
+compose.desktop {
+    application {
+        mainClass = "com.oliverheyme.yomidojo.MainKt"
+        nativeDistributions {
+            targetFormats(TargetFormat.Dmg)
+            packageName = "YomiDojo"
+            packageVersion = "1.0.0"
+            macOS {
+                bundleID = "com.oliverheyme.yomidojo"
+            }
+        }
     }
 }

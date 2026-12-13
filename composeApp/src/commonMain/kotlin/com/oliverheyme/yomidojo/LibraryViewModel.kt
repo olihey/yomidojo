@@ -86,6 +86,10 @@ class LibraryViewModel(
 ) {
     private val syncer = LibrarySyncer(repository, scanner)
 
+    /** Whether this platform can offer SMB / OneDrive sources at all (PLAN.md §12a). */
+    val supportsSmb: Boolean get() = smbSourceFactory != null
+    val supportsOneDrive: Boolean get() = oneDriveSourceFactory != null
+
     private val _progress = MutableStateFlow<ScanProgress?>(null)
     val progress: StateFlow<ScanProgress?> = _progress
 
