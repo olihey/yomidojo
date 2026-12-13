@@ -319,7 +319,7 @@ library, same as switching local folders already does. Full simultaneous multi-s
 (mixed local+SMB in one library) would need `source_id` on `series` (currently only on
 `chapter`) plus a source-management UI — out of scope here.
 
-- `SmbMangaSource` (`composeApp/src/androidMain`) implements `MangaSource` via `smbj`
+- `SmbMangaSource` (`composeApp/src/jvmSharedMain`) implements `MangaSource` via `smbj`
   (pure-Java SMB2/3). Locators are plain forward-slash paths relative to the share
   (`""` = share root) — unlike SAF's content:// URIs, the connection (host/share/
   credentials) lives on the instance itself, not encoded per-locator. Lazily connects
@@ -342,6 +342,12 @@ library, same as switching local folders already does. Full simultaneous multi-s
   can show a real inline error ("Couldn't connect — check host, share, and
   credentials.") instead of firing blind. Verified on-device with a deliberately wrong
   password: clean error, dialog stays open, the already-working library untouched.
+- *(2026-12-13, desktop)* `connectSmb` now validates via `MangaSource.accessProblem`, so the
+  inline error names the cause (wrong username or password / share not found / host not
+  found / no answer on port 445) instead of the generic text. `SmbMangaSource` connects by
+  trying every resolved address of the host, **IPv6 first**: on the Mac, Java preferred IPv4
+  and a Hetzner Storage Box timed out because the ISP blocks port 445 over IPv4, while
+  Finder (IPv6) worked. Smbj's `connect(host)` only used the first (IPv4) address.
 
 **Three real, previously-latent bugs surfaced by testing against an actual SMB server**
 (none of these are SMB-specific in cause — SMB just exercises code paths SAF never did):

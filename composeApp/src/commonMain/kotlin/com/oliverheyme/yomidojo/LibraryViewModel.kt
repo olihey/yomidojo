@@ -277,7 +277,9 @@ class LibraryViewModel(
     suspend fun connectSmb(host: String, share: String, username: String, password: String, rootPath: String, displayName: String): String? {
         val factory = smbSourceFactory ?: return "SMB isn't supported on this platform"
         val candidate = factory.build(host, share, username, password)
-        if (!candidate.canAccess(rootPath)) return "Couldn't connect — check host, share, and credentials."
+        candidate.accessProblem(rootPath)?.let { reason ->
+            return "Couldn't connect — check host, share, and credentials. ($reason)"
+        }
         repository.saveSmbSource(SmbConfig(host, share, username, rootPath).toBlob(), displayName)
         factory.savePassword(password)
         (source as? ConfigurableMangaSource)?.reconfigure(candidate)

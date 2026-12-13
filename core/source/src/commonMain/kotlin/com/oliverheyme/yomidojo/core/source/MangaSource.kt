@@ -18,6 +18,11 @@ interface MangaSource {
     /** Whether the granted root is still readable (SAF permissions can be revoked). */
     suspend fun canAccess(rootLocator: String): Boolean = true
 
+    /** Like [canAccess], but says why not: null when the root is readable, otherwise a short,
+     * user-facing reason (e.g. the underlying network error) for a connect dialog to show. */
+    suspend fun accessProblem(rootLocator: String): String? =
+        if (canAccess(rootLocator)) null else "not reachable"
+
     suspend fun list(path: String): List<SourceEntry>
     suspend fun open(locator: String): OkioSource
     suspend fun changesSince(token: String?): ChangeSet

@@ -5,6 +5,8 @@ import com.hierynomus.mssmb2.SMB2ShareAccess
 import com.hierynomus.msdtyp.AccessMask
 import com.hierynomus.msfscc.FileAttributes
 import com.hierynomus.smbj.SMBClient
+import java.net.Inet6Address
+import java.net.InetAddress
 import com.hierynomus.smbj.auth.AuthenticationContext
 import com.hierynomus.smbj.connection.Connection
 import com.hierynomus.smbj.session.Session
@@ -62,7 +64,7 @@ class SmbMangaSource(
 
     private suspend fun connectedShare(): DiskShare = connectLock.withLock {
         diskShare?.let { return@withLock it }
-        val conn = client.connect(host)
+        val conn = connectAnyAddress()
         val auth = if (username.isBlank()) {
             AuthenticationContext.anonymous()
         } else {
@@ -76,6 +78,25 @@ class SmbMangaSource(
         disk
     }
 
+    /** Tries every address [host] resolves to, IPv6 first, instead of only the first one Java
+     * picks (IPv4 by default). Many ISPs block port 445 over IPv4, so a server that also has
+     * IPv6 (e.g. a Hetzner Storage Box) is only reachable there -- Finder connects over IPv6,
+     * and smbj used to time out on IPv4 (2026-12-13). IPv4-only hosts are unaffected. */
+    private fun connectAnyAddress(): Connection {
+        val addresses = runCatching { InetAddress.getAllByName(host).toList() }.getOrNull()
+            ?: return client.connect(host)
+        val ordered = addresses.filterIsInstance<Inet6Address>() + addresses.filterNot { it is Inet6Address }
+        var lastError: Exception? = null
+        for (address in ordered) {
+            try {
+                return client.connect(address.hostAddress)
+            } catch (e: Exception) {
+                lastError = e
+            }
+        }
+        throw lastError ?: IllegalStateException("$host has no addresses")
+    }
+
     /** Runs [block] against a connected share, retrying once after reconnecting if the
      * cached connection dropped (network shares do drop) — not a full resilience layer. */
     private suspend fun <T> withShare(block: (DiskShare) -> T): T = withContext(ioDispatcher) {
@@ -87,13 +108,35 @@ class SmbMangaSource(
         }
     }
 
-    override suspend fun canAccess(rootLocator: String): Boolean =
+    override suspend fun canAccess(rootLocator: String): Boolean = accessProblem(rootLocator) == null
+
+    /** The real cause (deepest exception) instead of a bare false, so a failed connect says
+     * e.g. "No route to host" or "STATUS_LOGON_FAILURE" rather than a generic message. */
+    override suspend fun accessProblem(rootLocator: String): String? =
         try {
             withShare { it.list(rootLocator.toSmbPath()) }
-            true
+            null
         } catch (t: Exception) {
-            false
+            System.err.println("SMB connect to $host/$share failed: $t")
+            t.printStackTrace()
+            describeSmbFailure(t)
         }
+
+    private fun describeSmbFailure(t: Throwable): String {
+        var cause: Throwable = t
+        while (cause.cause != null && cause.cause !== cause) cause = cause.cause!!
+        val text = "$t ${cause.message ?: ""}"
+        return when {
+            "LOGON_FAILURE" in text -> "wrong username or password"
+            "BAD_NETWORK_NAME" in text -> "share \"$share\" not found on the server"
+            "ACCESS_DENIED" in text -> "access denied"
+            cause is java.net.UnknownHostException -> "host \"$host\" not found"
+            cause is java.net.SocketTimeoutException ->
+                "the server didn't answer on port 445 (often blocked by the network)"
+            cause is java.net.ConnectException -> "connection refused (${cause.message})"
+            else -> cause.message?.takeIf { it.isNotBlank() } ?: cause::class.simpleName ?: "unknown error"
+        }
+    }
 
     override suspend fun list(path: String): List<SourceEntry> = withShare { disk ->
         disk.list(path.toSmbPath())
