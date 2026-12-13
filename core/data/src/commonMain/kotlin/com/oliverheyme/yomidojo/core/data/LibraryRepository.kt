@@ -540,6 +540,13 @@ class LibraryRepository(db: MangaDatabase) {
         q.setCoverPathIfMissing(coverPath, seriesId)
     }
 
+    /** Drops a persisted cover that turned out unusable (e.g. a 0-byte file left by an earlier
+     * extraction bug), so the library falls back to live extraction again. Only clears it while it
+     * still points at [coverPath], so a newer cover isn't lost. */
+    suspend fun clearSeriesCoverIf(seriesId: String, coverPath: String) = withContext(ioDispatcher) {
+        q.clearCoverPathIfEquals(seriesId, coverPath)
+    }
+
     private fun coverModel(coverPath: String?, format: String?, locator: String?): String? = when {
         coverPath != null -> coverPath          // a real cached cover (Phase 3) wins
         locator == null -> null

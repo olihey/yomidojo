@@ -9,6 +9,7 @@ import coil3.fetch.SourceFetchResult
 import coil3.request.Options
 import com.oliverheyme.yomidojo.core.data.LibraryRepository
 import com.oliverheyme.yomidojo.core.domain.ioDispatcher
+import com.oliverheyme.yomidojo.core.reader.CbzArchive
 import com.oliverheyme.yomidojo.core.source.MangaSource
 import kotlinx.coroutines.withContext
 import okio.Buffer
@@ -16,6 +17,7 @@ import okio.FileSystem
 import okio.Path.Companion.toOkioPath
 import okio.buffer
 import java.io.File
+import java.util.zip.ZipException
 import java.util.zip.ZipInputStream
 
 /**
@@ -44,7 +46,14 @@ class DesktopCoverFetcher(
             }
             Buffer().apply { write(bytes) }
         } else {
-            FileSystem.SYSTEM.source(File(data).toOkioPath()).buffer()
+            val file = File(data)
+            if (seriesId != null && file.isFile && file.length() == 0L) {
+                // Same guard as Android: drop a 0-byte persisted cover so it re-extracts.
+                file.delete()
+                repository.clearSeriesCoverIf(seriesId, data)
+                error("empty cover file $data")
+            }
+            FileSystem.SYSTEM.source(file.toOkioPath()).buffer()
         }
         return SourceFetchResult(
             source = ImageSource(bufferedSource, FileSystem.SYSTEM),
@@ -61,13 +70,32 @@ class DesktopCoverFetcher(
         return withContext(ioDispatcher) { source.open(first.locator).buffer().use { it.readByteArray() } }
     }
 
-    private suspend fun firstCbzImage(cbzLocator: String): ByteArray = withContext(ioDispatcher) {
-        ZipInputStream(source.open(cbzLocator).buffer().inputStream()).use { zis ->
-            var entry = zis.nextEntry
-            while (entry != null) {
-                if (!entry.isDirectory && entry.name.isImageName()) return@withContext zis.readBytes()
-                entry = zis.nextEntry
+    /** Same as the Android CoverFetcher: forward-stream to the first image, and fall back to
+     * [CbzArchive]'s central-directory reader for STORED entries with a data descriptor, which
+     * `ZipInputStream` returns as 0 bytes or rejects. */
+    private suspend fun firstCbzImage(cbzLocator: String): ByteArray {
+        val streamed = withContext(ioDispatcher) {
+            try {
+                ZipInputStream(source.open(cbzLocator).buffer().inputStream()).use { zis ->
+                    var entry = zis.nextEntry
+                    while (entry != null) {
+                        if (!entry.isDirectory && entry.name.isImageName()) {
+                            return@withContext zis.readBytes().takeIf { it.isNotEmpty() }
+                        }
+                        entry = zis.nextEntry
+                    }
+                    null
+                }
+            } catch (_: ZipException) {
+                null
             }
+        }
+        if (streamed != null) return streamed
+        val archive = CbzArchive.open(cbzLocator, source, fileSize = null)
+        try {
+            if (archive.pageCount > 0) return archive.readPage(0)
+        } finally {
+            archive.close()
         }
         error("no image entry in $cbzLocator")
     }

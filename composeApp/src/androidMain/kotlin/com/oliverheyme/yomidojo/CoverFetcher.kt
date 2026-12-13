@@ -10,6 +10,7 @@ import coil3.fetch.Fetcher
 import coil3.fetch.SourceFetchResult
 import coil3.request.Options
 import com.oliverheyme.yomidojo.core.data.LibraryRepository
+import com.oliverheyme.yomidojo.core.reader.CbzArchive
 import com.oliverheyme.yomidojo.core.reader.PageTarget
 import com.oliverheyme.yomidojo.core.reader.PdfPageProvider
 import com.oliverheyme.yomidojo.core.source.MangaSource
@@ -19,6 +20,7 @@ import okio.Path.Companion.toOkioPath
 import okio.buffer
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.util.zip.ZipException
 import java.util.zip.ZipInputStream
 
 /**
@@ -63,7 +65,15 @@ class CoverFetcher(
                 persistIfNeeded(bytes)
                 Buffer().apply { write(bytes) }
             } else {
-                FileSystem.SYSTEM.source(File(data).toOkioPath()).buffer()
+                val file = File(data)
+                if (seriesId != null && file.isFile && file.length() == 0L) {
+                    // A 0-byte cover persisted by the old ZipInputStream path (see firstCbzImage):
+                    // drop it so the series re-extracts its cover from the chapter next time.
+                    file.delete()
+                    repository.clearSeriesCoverIf(seriesId, data)
+                    error("empty cover file $data")
+                }
+                FileSystem.SYSTEM.source(file.toOkioPath()).buffer()
             }
             return SourceFetchResult(
                 source = ImageSource(bufferedSource, FileSystem.SYSTEM),
@@ -93,13 +103,31 @@ class CoverFetcher(
         return source.open(first.locator).buffer().readByteArray()
     }
 
+    /** Forward-streams to the first image entry (stops early, no central-directory read). STORED
+     * entries with a data descriptor (flag bit 3, zero sizes in the local header) defeat that:
+     * Android's `ZipInputStream` returns them as 0 bytes (or throws), so on an empty result or a
+     * `ZipException` fall back to [CbzArchive]'s central-directory reader. */
     private suspend fun firstCbzImage(cbzLocator: String): ByteArray {
-        ZipInputStream(source.open(cbzLocator).buffer().inputStream()).use { zis ->
-            var entry = zis.nextEntry
-            while (entry != null) {
-                if (!entry.isDirectory && entry.name.isImageName()) return zis.readBytes()
-                entry = zis.nextEntry
+        try {
+            ZipInputStream(source.open(cbzLocator).buffer().inputStream()).use { zis ->
+                var entry = zis.nextEntry
+                while (entry != null) {
+                    if (!entry.isDirectory && entry.name.isImageName()) {
+                        val bytes = zis.readBytes()
+                        if (bytes.isNotEmpty()) return bytes
+                        break
+                    }
+                    entry = zis.nextEntry
+                }
             }
+        } catch (_: ZipException) {
+            // fall through to the central-directory reader
+        }
+        val archive = CbzArchive.open(cbzLocator, source, fileSize = null)
+        try {
+            if (archive.pageCount > 0) return archive.readPage(0)
+        } finally {
+            archive.close()
         }
         error("no image entry in $cbzLocator")
     }
