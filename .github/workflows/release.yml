@@ -109,8 +109,8 @@ jobs:
 
   macos:
     name: macOS DMG
-    # Apple Silicon runner -> arm64 .dmg (jpackage bundles a runtime for the host architecture).
-    runs-on: macos-14
+    # macos-latest is Apple Silicon (macos-14 was refused as unsupported, 2026-12-13) -> arm64 .dmg (jpackage bundles a runtime for the host architecture).
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
 

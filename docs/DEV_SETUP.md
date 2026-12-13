@@ -85,6 +85,6 @@ Everything below is optional. Add secrets under Settings → Secrets and variabl
 | `ANDROID_KEYSTORE_BASE64` (`base64 -i release.jks`), `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD` | A signed, minified **release** APK. Without them the Release gets the debug-signed APK (`…-debug.apk`), which sideloads fine but can't go to Play and can't update a release-signed install. |
 | `MACOS_CERTIFICATE_P12_BASE64` (Developer ID Application cert + key exported as .p12, base64), `MACOS_CERTIFICATE_PASSWORD`, `MACOS_SIGNING_IDENTITY` (e.g. `Developer ID Application: Name (TEAMID)`), `APPLE_ID`, `APPLE_TEAM_ID`, `APPLE_APP_PASSWORD` (app-specific password) | A signed + notarized `.dmg`. Needs a paid Apple Developer account. Without them the `.dmg` is unsigned (`…-unsigned.dmg`): open it via right-click → Open, or `xattr -dr com.apple.quarantine /Applications/YomiDojo.app`. |
 
-The `.dmg` is Apple Silicon only (built on a `macos-14` runner). The version shown inside the apps
+The `.dmg` is Apple Silicon only (built on the `macos-latest` runner). The version shown inside the apps
 still comes from `versionName` / `packageVersion` in `composeApp/build.gradle.kts`; bump those
 before tagging.

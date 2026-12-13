@@ -1645,7 +1645,7 @@ instead of `android.util.Xml`. Image decoding is the one per-platform seam insid
 
 Still open: a Developer ID signature + notarization for the `.dmg` (Gatekeeper warns today). 
 **Release builds (2026-12-13).** `.github/workflows/release.yml` builds the APK (ubuntu) and an
-arm64 `.dmg` (`macos-14` runner) and attaches both to a GitHub Release. Trigger: push a `v*` tag
+arm64 `.dmg` (`macos-latest` runner) and attaches both to a GitHub Release. Trigger: push a `v*` tag
 (public Release), or run it by hand with a tag (draft Release) or without one (artifacts only).
 Signing is opt-in by repository secrets: without `ANDROID_KEYSTORE_*` the APK is the debug build;
 without `MACOS_CERTIFICATE_*` / `APPLE_*` the `.dmg` is unsigned. Secret list in DEV_SETUP.md.
