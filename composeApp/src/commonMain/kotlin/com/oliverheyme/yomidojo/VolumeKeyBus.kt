@@ -12,4 +12,14 @@ object VolumeKeyBus {
      * whatever the direction -- for keys like Space/Page Down that have no left/right meaning.
      * Arrow keys go through [onVolumeKey] instead, which already maps physical sides. */
     var onPageKey: ((next: Boolean) -> Boolean)? = null
+
+    /** Desktop reader shortcuts that aren't paging (PLAN.md §12a): set by [ReaderScreen] while
+     * a chapter is open, null otherwise -- so keys like Space or F still type normally in a text
+     * field anywhere else in the app. */
+    var onReaderCommand: ((ReaderCommand) -> Boolean)? = null
+
+    /** First/last page (Home/End). Set by whichever reader mode is showing. */
+    var onJumpKey: ((toEnd: Boolean) -> Boolean)? = null
 }
+
+enum class ReaderCommand { TOGGLE_OVERLAY, CLOSE, FIRST_PAGE, LAST_PAGE }
