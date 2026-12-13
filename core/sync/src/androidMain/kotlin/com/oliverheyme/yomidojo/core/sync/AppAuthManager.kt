@@ -42,7 +42,7 @@ open class AppAuthManager(
     tokenEndpoint: String,
     private val scope: String,
     private val authStore: AuthStateStore,
-) {
+) : OAuthTokenProvider {
     private val service = AuthorizationService(context.applicationContext)
 
     private val serviceConfig = AuthorizationServiceConfiguration(
@@ -89,7 +89,7 @@ open class AppAuthManager(
     /** A valid access token, transparently refreshed via the stored [AuthState] if the cached
      * one has expired -- callers never need to think about refresh themselves. Null if never
      * signed in, or if the refresh itself fails (e.g. the user revoked access). */
-    suspend fun accessToken(): String? {
+    override suspend fun accessToken(): String? {
         val state = authStore.load()?.let { AuthState.jsonDeserialize(it) } ?: return null
         return suspendCancellableCoroutine { cont ->
             state.performActionWithFreshTokens(service, clientAuth) { token, _, ex ->
@@ -99,7 +99,7 @@ open class AppAuthManager(
         }
     }
 
-    fun isSignedIn(): Boolean = authStore.load()?.let { AuthState.jsonDeserialize(it) }?.isAuthorized == true
+    override fun isSignedIn(): Boolean = authStore.load()?.let { AuthState.jsonDeserialize(it) }?.isAuthorized == true
 
-    fun signOut() = authStore.clear()
+    override fun signOut() = authStore.clear()
 }

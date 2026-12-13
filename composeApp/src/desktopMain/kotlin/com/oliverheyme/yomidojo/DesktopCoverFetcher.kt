@@ -9,7 +9,12 @@ import coil3.fetch.SourceFetchResult
 import coil3.request.Options
 import com.oliverheyme.yomidojo.core.data.LibraryRepository
 import com.oliverheyme.yomidojo.core.domain.ioDispatcher
+import androidx.compose.ui.graphics.asSkiaBitmap
 import com.oliverheyme.yomidojo.core.reader.CbzArchive
+import com.oliverheyme.yomidojo.core.reader.PageTarget
+import com.oliverheyme.yomidojo.core.reader.PdfPageProvider
+import org.jetbrains.skia.EncodedImageFormat
+import org.jetbrains.skia.Image
 import com.oliverheyme.yomidojo.core.source.MangaSource
 import kotlinx.coroutines.withContext
 import okio.Buffer
@@ -22,7 +27,7 @@ import java.util.zip.ZipInputStream
 
 /**
  * Desktop counterpart of the Android CoverFetcher (PLAN.md §9, §12a), same cover models and the
- * same series-cover persistence. PDF covers aren't supported on desktop yet.
+ * same series-cover persistence. PDF covers render page 0 with PDFBox and JPEG-encode it.
  */
 class DesktopCoverFetcher(
     private val data: String,
@@ -30,6 +35,7 @@ class DesktopCoverFetcher(
     private val source: MangaSource,
     private val repository: LibraryRepository,
     private val coversDir: String,
+    private val pdfCacheDir: String,
 ) : Fetcher {
 
     override suspend fun fetch(): FetchResult {
@@ -37,7 +43,7 @@ class DesktopCoverFetcher(
         val bytes: ByteArray? = when {
             data.startsWith("cbz:") -> firstCbzImage(locator)
             data.startsWith("imgdir:") -> firstFolderImage(locator)
-            data.startsWith("pdf:") -> error("PDF covers aren't supported in the desktop app yet")
+            data.startsWith("pdf:") -> firstPdfPageJpeg(locator)
             else -> null
         }
         val bufferedSource = if (bytes != null) {
@@ -100,12 +106,29 @@ class DesktopCoverFetcher(
         error("no image entry in $cbzLocator")
     }
 
+    private suspend fun firstPdfPageJpeg(pdfLocator: String): ByteArray {
+        val provider = PdfPageProvider.create(pdfLocator, source, fileSize = null, pdfCacheDir = pdfCacheDir)
+        try {
+            val bitmap = provider.loadPage(0, PageTarget(COVER_RENDER_W_PX, COVER_RENDER_H_PX)).asSkiaBitmap()
+            return Image.makeFromBitmap(bitmap).encodeToData(EncodedImageFormat.JPEG, 85)?.bytes
+                ?: error("could not encode PDF cover")
+        } finally {
+            provider.close()
+        }
+    }
+
     class Factory(
         private val source: MangaSource,
         private val repository: LibraryRepository,
         private val coversDir: String,
+        private val pdfCacheDir: String,
     ) : Fetcher.Factory<MangaCover> {
         override fun create(data: MangaCover, options: Options, imageLoader: ImageLoader): Fetcher =
-            DesktopCoverFetcher(data.model, data.seriesId, source, repository, coversDir)
+            DesktopCoverFetcher(data.model, data.seriesId, source, repository, coversDir, pdfCacheDir)
+    }
+
+    private companion object {
+        const val COVER_RENDER_W_PX = 600
+        const val COVER_RENDER_H_PX = 900
     }
 }

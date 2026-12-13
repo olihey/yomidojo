@@ -82,7 +82,25 @@ kotlin {
         }
     }
 
+    // Explicit so the extra jvmShared source set below can hang off it (PLAN.md §12a).
+    applyDefaultHierarchyTemplate()
+
     sourceSets {
+        // Plain-JVM code shared by Android and desktop: the SMB, OneDrive and Google Drive sources.
+        val jvmSharedMain by creating { dependsOn(commonMain.get()) }
+        androidMain.get().dependsOn(jvmSharedMain)
+        getByName("desktopMain").dependsOn(jvmSharedMain)
+        jvmSharedMain.dependencies {
+            implementation(libs.smbj)
+            // OneDrive / Google Drive sources (PLAN.md §6.3, §6.4): Ktor JSON for metadata, direct
+            // OkHttp for byte streams (ResponseBody.source() is an okio.BufferedSource).
+            implementation(libs.ktor.client.okhttp)
+            implementation(libs.ktor.client.contentnegotiation)
+            implementation(libs.ktor.serialization.json)
+            implementation(libs.kotlinx.serialization.json)
+            implementation(libs.okhttp)
+        }
+
         commonMain.dependencies {
             implementation(compose.runtime)
             implementation(compose.foundation)
@@ -227,6 +245,14 @@ android {
 compose.desktop {
     application {
         mainClass = "com.oliverheyme.yomidojo.MainKt"
+        // OAuth client ids for the desktop sign-in (PLAN.md §12a), from the same local.properties
+        // entries as the Android BuildConfig fields. Blank just means that sign-in shows
+        // "not set up". Baked into the launcher config, same exposure as the APK's BuildConfig.
+        jvmArgs += listOf(
+            "-Dyomidojo.google.clientId=$googleOAuthClientId",
+            "-Dyomidojo.google.clientSecret=$googleOAuthClientSecret",
+            "-Dyomidojo.microsoft.clientId=$microsoftOAuthClientId",
+        )
         nativeDistributions {
             targetFormats(TargetFormat.Dmg)
             // The packaged app ships a trimmed Java runtime, so every JDK module the code needs
@@ -236,6 +262,10 @@ compose.desktop {
             modules(
                 "java.instrument", "java.management", "java.prefs", "java.sql", "jdk.unsupported",
                 "jdk.crypto.ec", "java.naming", "java.security.jgss",
+                // Loopback OAuth redirect server (com.sun.net.httpserver).
+                "jdk.httpserver",
+                // smbj's NTLM/SPNEGO auth.
+                "jdk.security.auth",
             )
             packageName = "YomiDojo"
             packageVersion = "1.0.0"

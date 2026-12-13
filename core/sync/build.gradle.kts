@@ -5,6 +5,9 @@ plugins {
 }
 
 kotlin {
+    // Explicit so the extra jvmShared source set below can hang off it (PLAN.md §12a).
+    applyDefaultHierarchyTemplate()
+
     androidTarget()
     // macOS/desktop app (PLAN.md §12a) -- Compose Desktop on the JVM.
     jvm("desktop")
@@ -13,6 +16,11 @@ kotlin {
     iosSimulatorArm64()
 
     sourceSets {
+        // Plain-JVM code shared by Android and desktop (the Drive sync backend).
+        val jvmSharedMain by creating { dependsOn(commonMain.get()) }
+        androidMain.get().dependsOn(jvmSharedMain)
+        getByName("desktopMain").dependsOn(jvmSharedMain)
+
         commonMain.dependencies {
             implementation(project(":core:domain"))
             implementation(libs.kotlinx.coroutines.core)
@@ -30,8 +38,13 @@ kotlin {
             // persists the SMB password: EncryptedSharedPreferences, AES256-GCM via Keystore.
             implementation(libs.androidx.security.crypto)
         }
-        getByName("desktopMain").dependencies { implementation(libs.ktor.client.okhttp) }
+        getByName("desktopMain").dependencies {
+            implementation(libs.ktor.client.okhttp)
+            // Tokens in the macOS Keychain (PLAN.md §12a).
+            implementation(libs.java.keyring)
+        }
         commonTest.dependencies { implementation(libs.kotlin.test) }
+        getByName("desktopTest").dependencies { implementation(libs.ktor.client.mock) }
     }
 }
 

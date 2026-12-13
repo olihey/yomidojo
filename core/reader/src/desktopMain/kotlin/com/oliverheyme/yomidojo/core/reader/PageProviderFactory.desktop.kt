@@ -12,6 +12,9 @@ actual suspend fun pageProviderFor(
 ): PageProvider = when (chapter.format) {
     ChapterFormat.IMAGE_DIR -> ImageDirPageProvider.create(chapter.locator, source)
     ChapterFormat.CBZ -> CbzPageProvider.create(chapter.locator, source, chapter.size)
-    // Desktop PDF (PDFBox or Pdfium over JNA) is a later step of the Mac app (PLAN.md §12a).
-    ChapterFormat.PDF -> error("PDF chapters aren't supported in the desktop app yet")
+    ChapterFormat.PDF -> PdfPageProvider.create(
+        chapter.locator, source, chapter.size,
+        pdfCacheDir ?: error("PDF chapters need a pdfCacheDir (PLAN.md §16)"),
+        onPdfMaterializeProgress,
+    )
 }
