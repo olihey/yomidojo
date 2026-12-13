@@ -1,0 +1,232 @@
+name: Release
+
+# Builds the Android APK and the macOS .dmg and attaches both to a GitHub Release.
+#
+#   * Push a tag like `v0.3.0`  -> builds both and publishes a Release for that tag.
+#   * Run it by hand (Actions tab -> Release -> Run workflow) with a tag -> same, as a draft
+#     Release (the tag is created at the chosen branch if it doesn't exist yet).
+#   * Run it by hand with no tag, or a PR that edits this file -> builds both and keeps them as
+#     workflow artifacts only (a dry run; nothing is published).
+#
+# Signing is optional and switched on per platform by repository secrets (see docs/DEV_SETUP.md
+# "Release builds"). Without them the APK is the debug-signed build (installs fine via sideload,
+# can't go to Play) and the .dmg is unsigned (Gatekeeper warns on first open).
+on:
+  push:
+    tags: [ 'v*' ]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag, e.g. v0.3.0 (leave empty for a dry run with artifacts only)'
+        required: false
+        default: ''
+  pull_request:
+    paths: [ '.github/workflows/release.yml' ]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  # Tag for the Release / artifact names: the pushed tag, the dispatch input, or a dev label.
+  RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || inputs.tag || format('dev-{0}', github.run_number) }}
+
+jobs:
+  android:
+    name: Android APK
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      # local.properties is how the build reads OAuth ids and the release keystore
+      # (composeApp/build.gradle.kts). Every entry is optional; blank just means that feature is off.
+      - name: Write local.properties from secrets
+        env:
+          GOOGLE_OAUTH_CLIENT_ID: ${{ secrets.GOOGLE_OAUTH_CLIENT_ID }}
+          GOOGLE_OAUTH_CLIENT_SECRET: ${{ secrets.GOOGLE_OAUTH_CLIENT_SECRET }}
+          MICROSOFT_OAUTH_CLIENT_ID: ${{ secrets.MICROSOFT_OAUTH_CLIENT_ID }}
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          {
+            echo "GOOGLE_OAUTH_CLIENT_ID=$GOOGLE_OAUTH_CLIENT_ID"
+            echo "GOOGLE_OAUTH_CLIENT_SECRET=$GOOGLE_OAUTH_CLIENT_SECRET"
+            echo "MICROSOFT_OAUTH_CLIENT_ID=$MICROSOFT_OAUTH_CLIENT_ID"
+          } > local.properties
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.jks"
+            {
+              echo "RELEASE_KEYSTORE_PATH=$RUNNER_TEMP/release.jks"
+              echo "RELEASE_KEYSTORE_PASSWORD=$ANDROID_KEYSTORE_PASSWORD"
+              echo "RELEASE_KEY_ALIAS=$ANDROID_KEY_ALIAS"
+              echo "RELEASE_KEY_PASSWORD=$ANDROID_KEY_PASSWORD"
+            } >> local.properties
+            echo "SIGNED=true" >> "$GITHUB_ENV"
+            echo "Release keystore found: building a signed release APK."
+          else
+            echo "SIGNED=false" >> "$GITHUB_ENV"
+            echo "::warning::ANDROID_KEYSTORE_BASE64 not set: publishing the debug-signed APK instead of a signed release build."
+          fi
+
+      - name: Build APK
+        run: |
+          if [ "$SIGNED" = "true" ]; then
+            ./gradlew :composeApp:assembleRelease --stacktrace
+            src=composeApp/build/outputs/apk/release/composeApp-release.apk
+            name="YomiDojo-${RELEASE_TAG}.apk"
+          else
+            ./gradlew :composeApp:assembleDebug --stacktrace
+            src=composeApp/build/outputs/apk/debug/composeApp-debug.apk
+            name="YomiDojo-${RELEASE_TAG}-debug.apk"
+          fi
+          mkdir -p dist
+          cp "$src" "dist/$name"
+          ls -l dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-apk
+          path: dist/*.apk
+          if-no-files-found: error
+
+      - name: Remove keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release.jks" local.properties
+
+  macos:
+    name: macOS DMG
+    # Apple Silicon runner -> arm64 .dmg (jpackage bundles a runtime for the host architecture).
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Write local.properties from secrets
+        env:
+          GOOGLE_OAUTH_CLIENT_ID: ${{ secrets.GOOGLE_OAUTH_CLIENT_ID }}
+          GOOGLE_OAUTH_CLIENT_SECRET: ${{ secrets.GOOGLE_OAUTH_CLIENT_SECRET }}
+          MICROSOFT_OAUTH_CLIENT_ID: ${{ secrets.MICROSOFT_OAUTH_CLIENT_ID }}
+        run: |
+          {
+            echo "GOOGLE_OAUTH_CLIENT_ID=$GOOGLE_OAUTH_CLIENT_ID"
+            echo "GOOGLE_OAUTH_CLIENT_SECRET=$GOOGLE_OAUTH_CLIENT_SECRET"
+            echo "MICROSOFT_OAUTH_CLIENT_ID=$MICROSOFT_OAUTH_CLIENT_ID"
+          } > local.properties
+
+      # Developer ID signing + notarization, only when the certificate secret exists. The
+      # certificate goes into a throwaway keychain that is deleted at the end of the job.
+      - name: Import Developer ID certificate
+        env:
+          MACOS_CERTIFICATE_P12_BASE64: ${{ secrets.MACOS_CERTIFICATE_P12_BASE64 }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+        run: |
+          if [ -z "$MACOS_CERTIFICATE_P12_BASE64" ]; then
+            echo "MAC_SIGN=false" >> "$GITHUB_ENV"
+            echo "::warning::MACOS_CERTIFICATE_P12_BASE64 not set: the .dmg is unsigned and Gatekeeper will warn on first open."
+            exit 0
+          fi
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          keychain_pw="$(openssl rand -hex 16)"
+          echo "$MACOS_CERTIFICATE_P12_BASE64" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security create-keychain -p "$keychain_pw" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$keychain_pw" "$keychain"
+          security import "$RUNNER_TEMP/cert.p12" -k "$keychain" -P "$MACOS_CERTIFICATE_PASSWORD" \
+            -T /usr/bin/codesign -T /usr/bin/security
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$keychain_pw" "$keychain"
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          rm -f "$RUNNER_TEMP/cert.p12"
+          echo "MAC_KEYCHAIN=$keychain" >> "$GITHUB_ENV"
+          echo "MAC_SIGN=true" >> "$GITHUB_ENV"
+
+      - name: Build DMG
+        env:
+          MACOS_SIGNING_IDENTITY: ${{ secrets.MACOS_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+        run: |
+          if [ "$MAC_SIGN" = "true" ]; then
+            # Compose Multiplatform's documented signing/notarization Gradle properties.
+            ./gradlew :composeApp:packageDmg :composeApp:notarizeDmg --stacktrace \
+              -Pcompose.desktop.mac.sign=true \
+              -Pcompose.desktop.mac.signing.identity="$MACOS_SIGNING_IDENTITY" \
+              -Pcompose.desktop.mac.signing.keychain="$MAC_KEYCHAIN" \
+              -Pcompose.desktop.mac.notarization.appleID="$APPLE_ID" \
+              -Pcompose.desktop.mac.notarization.password="$APPLE_APP_PASSWORD" \
+              -Pcompose.desktop.mac.notarization.teamID="$APPLE_TEAM_ID"
+            suffix=""
+          else
+            ./gradlew :composeApp:packageDmg --stacktrace
+            suffix="-unsigned"
+          fi
+          mkdir -p dist
+          src=$(ls composeApp/build/compose/binaries/main/dmg/*.dmg | head -n 1)
+          cp "$src" "dist/YomiDojo-${RELEASE_TAG}-macos-arm64${suffix}.dmg"
+          ls -l dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-dmg
+          path: dist/*.dmg
+          if-no-files-found: error
+
+      - name: Clean up keychain
+        if: always()
+        run: |
+          [ -n "$MAC_KEYCHAIN" ] && security delete-keychain "$MAC_KEYCHAIN" || true
+          rm -f local.properties
+
+  publish:
+    name: Publish GitHub Release
+    needs: [ android, macos ]
+    # Only for a pushed tag or a manual run that named one; dry runs and PRs stop at artifacts.
+    if: github.event_name != 'pull_request' && (github.ref_type == 'tag' || inputs.tag != '')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Create or update the Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          # Manual runs publish a draft so you can review before it goes public.
+          DRAFT_FLAG: ${{ github.event_name == 'workflow_dispatch' && '--draft' || '' }}
+        run: |
+          ls -l dist
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" dist/* --clobber
+          else
+            gh release create "$RELEASE_TAG" dist/* \
+              --title "YomiDojo $RELEASE_TAG" \
+              --target "$GITHUB_SHA" \
+              --generate-notes \
+              $DRAFT_FLAG
+          fi

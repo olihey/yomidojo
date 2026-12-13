@@ -1643,7 +1643,12 @@ instead of `android.util.Xml`. Image decoding is the one per-platform seam insid
 - **Tall pages:** `DecodedImageCache` keeps the decoded Skia image of the last two sliced pages so
   their bands share one decode (the desktop `RegionDecoderCache`).
 
-Still open: a Developer ID signature + notarization for the `.dmg` (Gatekeeper warns today).
+Still open: a Developer ID signature + notarization for the `.dmg` (Gatekeeper warns today). 
+**Release builds (2026-12-13).** `.github/workflows/release.yml` builds the APK (ubuntu) and an
+arm64 `.dmg` (`macos-14` runner) and attaches both to a GitHub Release. Trigger: push a `v*` tag
+(public Release), or run it by hand with a tag (draft Release) or without one (artifacts only).
+Signing is opt-in by repository secrets: without `ANDROID_KEYSTORE_*` the APK is the debug build;
+without `MACOS_CERTIFICATE_*` / `APPLE_*` the `.dmg` is unsigned. Secret list in DEV_SETUP.md.
 
 **Runtime modules.** The `.dmg` bundles a jlink-trimmed JRE, so `nativeDistributions.modules(...)`
 lists what the code needs; the first real-Mac `.dmg` crashed on launch with
