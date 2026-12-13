@@ -229,6 +229,14 @@ compose.desktop {
         mainClass = "com.oliverheyme.yomidojo.MainKt"
         nativeDistributions {
             targetFormats(TargetFormat.Dmg)
+            // The packaged app ships a trimmed Java runtime, so every JDK module the code needs
+            // must be listed (`./gradlew :composeApp:suggestRuntimeModules`). Missing java.sql
+            // crashed the first .dmg at launch (SQLDelight's JDBC driver). jdk.crypto.ec covers
+            // HTTPS (AniList/Kitsu); java.naming + java.security.jgss are for SMB later.
+            modules(
+                "java.instrument", "java.management", "java.prefs", "java.sql", "jdk.unsupported",
+                "jdk.crypto.ec", "java.naming", "java.security.jgss",
+            )
             packageName = "YomiDojo"
             packageVersion = "1.0.0"
             macOS {

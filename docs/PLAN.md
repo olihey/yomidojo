@@ -1627,6 +1627,12 @@ set plus a desktop OAuth loopback flow), Google Drive sync, PDF (PDFBox or Pdfiu
 credential storage (macOS Keychain), background scans (a timer while the app is open), and
 sliced pages re-decode the whole image per slice (no region-decoder cache yet).
 
+**Runtime modules.** The `.dmg` bundles a jlink-trimmed JRE, so `nativeDistributions.modules(...)`
+lists what the code needs; the first real-Mac `.dmg` crashed on launch with
+`NoClassDefFoundError: java/sql/DriverManager` until `java.sql` was added. Re-run
+`suggestRuntimeModules` when adding JVM dependencies. Verified on Oli's Mac 2026-12-13: the
+`.dmg` builds (Homebrew JDK 17 with `checkJdkVendor=false`), installs and launches.
+
 **Verified 2026-12-13** (Linux, Xvfb): app launches, local folder picked, CBZ series scanned with
 covers, reader shows two-up RTL spreads, click and keyboard paging work. Not yet run on a Mac.
 

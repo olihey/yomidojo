@@ -39,6 +39,11 @@ Compose Desktop on the JVM (PLAN.md §12a). Local folders + CBZ/image chapters f
 ./gradlew :composeApp:packageDmg   # build YomiDojo.dmg (on a Mac)
 ```
 
+Needs JDK 17+ and the Android SDK (`sdk.dir` in `local.properties`), since Gradle also configures
+the Android modules. With Homebrew's JDK, packaging needs
+`-Pcompose.desktop.packaging.checkJdkVendor=false` (Compose warns about Homebrew JDKs; it works).
+The output is in `composeApp/build/compose/binaries/main/dmg/`.
+
 > The version set in `gradle/libs.versions.toml` is the **pinned matrix** (PLAN.md §13).
 > Verify it resolves on the first sync; bump versions one at a time. The `cmp-navigation`
 > alpha in particular must be checked against the Compose Multiplatform version.
