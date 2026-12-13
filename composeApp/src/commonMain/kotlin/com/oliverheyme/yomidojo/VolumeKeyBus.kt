@@ -7,4 +7,9 @@ package com.oliverheyme.yomidojo
  */
 object VolumeKeyBus {
     var onVolumeKey: ((down: Boolean) -> Boolean)? = null
+
+    /** Desktop keyboard paging (PLAN.md §12a): `next` is always the next page in reading order,
+     * whatever the direction -- for keys like Space/Page Down that have no left/right meaning.
+     * Arrow keys go through [onVolumeKey] instead, which already maps physical sides. */
+    var onPageKey: ((next: Boolean) -> Boolean)? = null
 }

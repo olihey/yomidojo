@@ -277,7 +277,14 @@ private fun PagedReader(
                     scrollBy(pagerState, scope, if (forward) 1 else -1, units.size)
                     true
                 }
-                onDispose { VolumeKeyBus.onVolumeKey = null }
+                VolumeKeyBus.onPageKey = { next ->
+                    scrollBy(pagerState, scope, if (next) 1 else -1, units.size)
+                    true
+                }
+                onDispose {
+                    VolumeKeyBus.onVolumeKey = null
+                    VolumeKeyBus.onPageKey = null
+                }
             }
 
             val pageContent: @Composable PagerScope.(Int) -> Unit = { unitIndex ->

@@ -60,8 +60,9 @@ private val CancelText = Color(0xFFA29C95)
 internal fun AddSourceChooserDialog(
     onDismiss: () -> Unit,
     onPickLocalFolder: () -> Unit,
-    onPickSmbShare: () -> Unit,
-    onPickOneDrive: () -> Unit,
+    // Null hides the row, on platforms without that source yet (e.g. the desktop app, PLAN.md §12a).
+    onPickSmbShare: (() -> Unit)?,
+    onPickOneDrive: (() -> Unit)?,
     onPickGoogleDrive: (() -> Unit)? = null,
 ) {
     val archivo = mangaArchivo()
@@ -107,8 +108,12 @@ internal fun AddSourceChooserDialog(
 
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     SourceRow(FolderIcon, stringResource(Res.string.add_source_local_folder), stringResource(Res.string.add_source_local_desc), archivo, anton, onPickLocalFolder)
-                    SourceRow(ServerIcon, stringResource(Res.string.add_source_smb_share), stringResource(Res.string.add_source_smb_desc), archivo, anton, onPickSmbShare)
-                    SourceRow(OneDriveIcon, stringResource(Res.string.add_source_onedrive), stringResource(Res.string.add_source_onedrive_desc), archivo, anton, onPickOneDrive)
+                    if (onPickSmbShare != null) {
+                        SourceRow(ServerIcon, stringResource(Res.string.add_source_smb_share), stringResource(Res.string.add_source_smb_desc), archivo, anton, onPickSmbShare)
+                    }
+                    if (onPickOneDrive != null) {
+                        SourceRow(OneDriveIcon, stringResource(Res.string.add_source_onedrive), stringResource(Res.string.add_source_onedrive_desc), archivo, anton, onPickOneDrive)
+                    }
                     if (onPickGoogleDrive != null) {
                         SourceRow(GoogleDriveIcon, stringResource(Res.string.add_source_googledrive), stringResource(Res.string.add_source_googledrive_desc), archivo, anton, onPickGoogleDrive)
                     }

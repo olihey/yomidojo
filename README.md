@@ -30,6 +30,15 @@ gradle wrapper --gradle-version 8.11.1
 ./gradlew :composeApp:assembleDebug                                        # Android APK
 ```
 
+## Build (macOS desktop)
+
+Compose Desktop on the JVM (PLAN.md §12a). Local folders + CBZ/image chapters for now.
+
+```
+./gradlew :composeApp:run          # run the desktop app (any OS)
+./gradlew :composeApp:packageDmg   # build YomiDojo.dmg (on a Mac)
+```
+
 > The version set in `gradle/libs.versions.toml` is the **pinned matrix** (PLAN.md §13).
 > Verify it resolves on the first sync; bump versions one at a time. The `cmp-navigation`
 > alpha in particular must be checked against the Compose Multiplatform version.

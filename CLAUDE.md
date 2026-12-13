@@ -1,7 +1,7 @@
 # YomiDojo (KMP)
 
 Cross-platform manga reader — Kotlin Multiplatform + Compose Multiplatform,
-SQLDelight, AniList metadata. **Android now; iOS deferred until a Mac is available**
+SQLDelight, AniList metadata. **Android + macOS desktop now; iOS deferred until a Mac is available**
 (designed-for, not dropped — see `docs/PLAN.md` §12).
 
 ## Source of truth
@@ -16,4 +16,4 @@ The architecture and phased delivery plan lives in `docs/PLAN.md`.
 - Shared code in commonMain; no Dispatchers.IO in commonMain (use ioDispatcher, owned by core:domain)
 - Deterministic IDs + upsert scans (never duplicate the library); ID hash is frozen — SHA-256(source_id + locator)[0..15] hex
 - Manga defaults to RTL — reading direction flows through the pager
-- Android-only build for now; keep all logic in commonMain and stub iOS `actual`s so iOS stays compiling-on-paper for later bring-up
+- Targets: Android + desktop/macOS (`jvm("desktop")`, PLAN.md §12a); keep all logic in commonMain (plain-JVM code shared by Android and desktop goes in `jvmSharedMain`) and stub iOS `actual`s so iOS stays compiling-on-paper for later bring-up

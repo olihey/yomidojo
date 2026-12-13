@@ -6,6 +6,8 @@ plugins {
 
 kotlin {
     androidTarget()
+    // macOS/desktop app (PLAN.md §12a) -- Compose Desktop on the JVM.
+    jvm("desktop")
     iosX64()
     iosArm64()
     iosSimulatorArm64()
@@ -21,6 +23,7 @@ kotlin {
         }
         androidMain.dependencies { implementation(libs.ktor.client.okhttp) }
         iosMain.dependencies { implementation(libs.ktor.client.darwin) }
+        getByName("desktopMain").dependencies { implementation(libs.ktor.client.okhttp) }
         commonTest.dependencies { implementation(libs.kotlin.test) }
     }
 }

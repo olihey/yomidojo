@@ -6,6 +6,8 @@ plugins {
 
 kotlin {
     androidTarget()
+    // macOS/desktop app (PLAN.md §12a) -- Compose Desktop on the JVM.
+    jvm("desktop")
     iosX64()
     iosArm64()
     iosSimulatorArm64()
@@ -20,6 +22,9 @@ kotlin {
         }
         androidMain.dependencies {
             implementation(libs.sqldelight.android.driver)
+        }
+        getByName("desktopMain").dependencies {
+            implementation(libs.sqldelight.sqlite.driver)
         }
         iosMain.dependencies {
             implementation(libs.sqldelight.native.driver)

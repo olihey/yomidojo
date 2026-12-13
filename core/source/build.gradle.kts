@@ -5,6 +5,8 @@ plugins {
 
 kotlin {
     androidTarget()
+    // macOS/desktop app (PLAN.md §12a) -- Compose Desktop on the JVM.
+    jvm("desktop")
     iosX64()
     iosArm64()
     iosSimulatorArm64()
