@@ -107,11 +107,16 @@
     <string name="sort_recently_read">Kürzlich gelesen</string>
     <string name="sort_release_start">Erscheinungsbeginn</string>
     <string name="filter_show_all">Alle anzeigen</string>
-    <string name="filter_show_in_progress">Angefangene anzeigen</string>
-    <string name="filter_show_favorites">Favoriten anzeigen</string>
-    <string name="filter_show_completed">Abgeschlossene anzeigen</string>
-    <string name="filter_hide_read">Ungelesene anzeigen</string>
-    <string name="filter_hide_matched">Ohne Zuordnung anzeigen</string>
+    <string name="filter_button">Filter</string>
+    <string name="filter_button_count">Filter · %1$d</string>
+    <string name="filter_clear_all">Alle zurücksetzen</string>
+    <string name="filter_complete_series">Abgeschlossene Serien</string>
+    <string name="filter_in_progress">Angefangen</string>
+    <string name="filter_read">Gelesen</string>
+    <string name="filter_unread">Ungelesen</string>
+    <string name="filter_matched">Zugeordnet</string>
+    <string name="filter_unmatched">Nicht zugeordnet</string>
+    <string name="filter_favorites">Favoriten</string>
 
     <!-- SeriesScreen.kt: FixMetadataDialog -->
     <string name="fix_metadata_dialog_title">Metadaten korrigieren</string>

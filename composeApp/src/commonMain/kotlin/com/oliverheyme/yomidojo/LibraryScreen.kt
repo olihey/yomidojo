@@ -73,7 +73,7 @@ fun LibraryScreen(
     val query by viewModel.query.collectAsState()
     val sort by viewModel.sort.collectAsState()
     val ascending by viewModel.ascending.collectAsState()
-    val filter by viewModel.filter.collectAsState()
+    val filters by viewModel.filters.collectAsState()
     val inProgress by viewModel.inProgress.collectAsState()
     val favorites by viewModel.favorites.collectAsState()
     val resumeChapters by viewModel.resumeChapters.collectAsState()
@@ -137,7 +137,7 @@ fun LibraryScreen(
         query = query,
         sort = sort,
         ascending = ascending,
-        filter = filter,
+        filters = filters,
         inProgress = inProgress,
         favorites = favorites,
         resumeChapters = resumeChapters,
