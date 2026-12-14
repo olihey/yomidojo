@@ -398,9 +398,9 @@ private fun ShelfToolbar(
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Row(
-            Modifier.weight(1f).widthIn(max = 380.dp)
-                .clip(RoundedCornerShape(13.dp)).background(MangaColors.Panel).border(1.dp, MangaColors.PanelBorder, RoundedCornerShape(13.dp))
-                .padding(horizontal = 14.dp, vertical = 4.dp),
+            Modifier.weight(1f).widthIn(max = 380.dp).height(ShelfControlHeight)
+                .clip(RoundedCornerShape(12.dp)).background(MangaColors.Panel).border(1.dp, MangaColors.PanelBorder, RoundedCornerShape(12.dp))
+                .padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -474,12 +474,18 @@ private fun ShelfToolbar(
     }
 }
 
+/** One height for the library toolbar's search field and every pill button, so they line up
+ * whatever their content (text, or the icon-only sort-order toggle, which comes out square). */
+internal val ShelfControlHeight = 42.dp
+
 @Composable
 internal fun ShelfPillButton(onClick: () -> Unit, content: @Composable RowScope.() -> Unit) {
     Row(
-        Modifier.clip(RoundedCornerShape(12.dp)).background(MangaColors.Panel).border(1.dp, MangaColors.PanelBorder, RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 11.dp),
+        Modifier.height(ShelfControlHeight).widthIn(min = ShelfControlHeight)
+            .clip(RoundedCornerShape(12.dp)).background(MangaColors.Panel).border(1.dp, MangaColors.PanelBorder, RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick).padding(horizontal = 13.dp),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
         content = content,
     )
 }
