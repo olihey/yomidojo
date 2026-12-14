@@ -170,7 +170,7 @@ jobs:
         run: |
           if [ "$MAC_SIGN" = "true" ]; then
             # Compose Multiplatform's documented signing/notarization Gradle properties.
-            ./gradlew :composeApp:packageDmg :composeApp:notarizeDmg --stacktrace \
+            ./gradlew :composeApp:packageDmg :composeApp:notarizeDmg --stacktrace -Pyomidojo.debugTools=false \
               -Pcompose.desktop.mac.sign=true \
               -Pcompose.desktop.mac.signing.identity="$MACOS_SIGNING_IDENTITY" \
               -Pcompose.desktop.mac.signing.keychain="$MAC_KEYCHAIN" \
@@ -179,7 +179,7 @@ jobs:
               -Pcompose.desktop.mac.notarization.teamID="$APPLE_TEAM_ID"
             suffix=""
           else
-            ./gradlew :composeApp:packageDmg --stacktrace
+            ./gradlew :composeApp:packageDmg --stacktrace -Pyomidojo.debugTools=false
             suffix="-unsigned"
           fi
           mkdir -p dist
