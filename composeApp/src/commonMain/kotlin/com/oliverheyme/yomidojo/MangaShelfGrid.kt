@@ -43,6 +43,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalTextStyle
@@ -95,13 +96,20 @@ private fun SortMode.label(): String = when (this) {
 
 @Composable
 private fun LibraryFilter.label(): String = when (this) {
-    LibraryFilter.SHOW_ALL -> stringResource(Res.string.filter_show_all)
-    LibraryFilter.SHOW_IN_PROGRESS -> stringResource(Res.string.filter_show_in_progress)
-    LibraryFilter.SHOW_FAVORITES -> stringResource(Res.string.filter_show_favorites)
-    LibraryFilter.SHOW_COMPLETED -> stringResource(Res.string.filter_show_completed)
-    LibraryFilter.HIDE_READ -> stringResource(Res.string.filter_hide_read)
-    LibraryFilter.HIDE_MATCHED -> stringResource(Res.string.filter_hide_matched)
+    LibraryFilter.COMPLETE_SERIES -> stringResource(Res.string.filter_complete_series)
+    LibraryFilter.IN_PROGRESS -> stringResource(Res.string.filter_in_progress)
+    LibraryFilter.READ -> stringResource(Res.string.filter_read)
+    LibraryFilter.UNREAD -> stringResource(Res.string.filter_unread)
+    LibraryFilter.MATCHED -> stringResource(Res.string.filter_matched)
+    LibraryFilter.UNMATCHED -> stringResource(Res.string.filter_unmatched)
+    LibraryFilter.FAVORITES -> stringResource(Res.string.filter_favorites)
 }
+
+/** Shelf heading: "Show all" with no filter, else the active filters in menu order. */
+@Composable
+private fun Set<LibraryFilter>.heading(): String =
+    if (isEmpty()) stringResource(Res.string.filter_show_all)
+    else LibraryFilter.entries.filter { it in this }.map { it.label() }.joinToString(" · ")
 
 /**
  * The "Manga Library Tablet" design (Claude Design, imported 2026-07-06) applied to normal
@@ -126,7 +134,7 @@ fun MangaShelfGrid(
     query: String,
     sort: SortMode,
     ascending: Boolean,
-    filter: LibraryFilter,
+    filters: Set<LibraryFilter>,
     inProgress: List<LibraryCard>,
     favorites: List<LibraryCard>,
     resumeChapters: Map<String, ChapterCard>,
@@ -188,15 +196,15 @@ fun MangaShelfGrid(
                 // recomposition after `filter` itself changes, so there was always a frame where
                 // `filter` already read e.g. SHOW_ALL but `cards` was still the old, empty,
                 // favorites-filtered list.
-                ShelfToolbar(viewModel, query, sort, ascending, filter, archivo)
-                ShelfHeaderRow(filter, cards.size, archivo, anton)
+                ShelfToolbar(viewModel, query, sort, ascending, filters, archivo)
+                ShelfHeaderRow(filters, cards.size, archivo, anton)
                 when {
                     cards.isNotEmpty() || progress != null ->
                         ShelfGrid(shelfGridState, cards, titleLanguage, selectionMode, selectedIds, onSeriesClick, onLongClickSeries, archivo, anton)
                     // Truly empty library -- nothing scanned yet, and no filter/search is
                     // narrowing anything. A filter/search that narrows an otherwise-populated
                     // library to zero results gets the other message instead.
-                    query.isBlank() && filter == LibraryFilter.SHOW_ALL ->
+                    query.isBlank() && filters.isEmpty() ->
                         ShelfEmptyState(stringResource(Res.string.shelf_empty_no_series), archivo, modifier = Modifier.weight(1f).fillMaxWidth())
                     else ->
                         ShelfEmptyState(stringResource(Res.string.shelf_empty_no_matches), archivo, modifier = Modifier.weight(1f).fillMaxWidth())
@@ -389,7 +397,7 @@ private fun ShelfToolbar(
     query: String,
     sort: SortMode,
     ascending: Boolean,
-    filter: LibraryFilter,
+    filters: Set<LibraryFilter>,
     archivo: FontFamily,
 ) {
     Row(
@@ -455,22 +463,54 @@ private fun ShelfToolbar(
         var filterOpen by remember { mutableStateOf(false) }
         Box {
             ShelfPillButton(onClick = { filterOpen = true }) {
-                Text(filter.label(), color = MangaColors.TextDim, fontFamily = archivo, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                Text(
+                    if (filters.isEmpty()) stringResource(Res.string.filter_button) else stringResource(Res.string.filter_button_count, filters.size),
+                    color = if (filters.isEmpty()) MangaColors.TextDim else MangaColors.Accent,
+                    fontFamily = archivo, fontWeight = FontWeight.SemiBold, fontSize = 13.sp,
+                )
             }
+            // Multi-select: ticking a filter keeps the menu open so several can be combined;
+            // they all apply together (LibraryFilter). Clear all closes it.
             DropdownMenu(expanded = filterOpen, onDismissRequest = { filterOpen = false }) {
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            stringResource(Res.string.filter_clear_all), fontFamily = archivo, fontWeight = FontWeight.Bold,
+                            color = if (filters.isEmpty()) MangaColors.TextMuted else MangaColors.Accent,
+                        )
+                    },
+                    enabled = filters.isNotEmpty(),
+                    onClick = { viewModel.clearFilters(); filterOpen = false },
+                )
+                HorizontalDivider(color = MangaColors.PanelBorder)
                 LibraryFilter.entries.forEach { option ->
+                    val on = option in filters
                     DropdownMenuItem(
                         text = {
                             Text(
-                                option.label(), color = if (option == filter) MangaColors.Text else MangaColors.TextDim, fontFamily = archivo,
-                                fontWeight = if (option == filter) FontWeight.Bold else FontWeight.Medium,
+                                option.label(), color = if (on) MangaColors.Text else MangaColors.TextDim, fontFamily = archivo,
+                                fontWeight = if (on) FontWeight.Bold else FontWeight.Medium,
                             )
                         },
-                        onClick = { viewModel.filter.value = option; filterOpen = false },
+                        leadingIcon = { FilterTick(on) },
+                        onClick = { viewModel.toggleFilter(option) },
                     )
                 }
             }
         }
+    }
+}
+
+/** Checkbox look for the filter menu: an empty rounded box, filled with a tick when on. */
+@Composable
+private fun FilterTick(on: Boolean) {
+    Box(
+        Modifier.size(18.dp).clip(RoundedCornerShape(5.dp))
+            .background(if (on) MangaColors.Accent else Color.Transparent)
+            .border(1.5.dp, if (on) MangaColors.Accent else MangaColors.TextMuted, RoundedCornerShape(5.dp)),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (on) Icon(Icons.Default.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
     }
 }
 
@@ -491,13 +531,13 @@ internal fun ShelfPillButton(onClick: () -> Unit, content: @Composable RowScope.
 }
 
 @Composable
-private fun ShelfHeaderRow(filter: LibraryFilter, count: Int, archivo: FontFamily, anton: FontFamily) {
+private fun ShelfHeaderRow(filters: Set<LibraryFilter>, count: Int, archivo: FontFamily, anton: FontFamily) {
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 4.dp, top = 2.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.Bottom,
     ) {
-        Text(filter.label(), color = MangaColors.Text, fontFamily = anton, fontSize = 22.sp)
+        Text(filters.heading(), color = MangaColors.Text, fontFamily = anton, fontSize = 22.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
         Text(
             pluralStringResource(Res.plurals.shelf_title_count, count, count),
             color = MangaColors.TextMuted, fontFamily = archivo, fontWeight = FontWeight.Bold, fontSize = 10.sp, letterSpacing = 2.sp,

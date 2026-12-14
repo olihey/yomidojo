@@ -45,15 +45,25 @@ data class EnrichProgress(val done: Int, val total: Int)
 
 enum class SortMode { NAME, RECENTLY_ADDED, RECENTLY_READ, RELEASE_START }
 
-/** Library filter (PLAN.md §7.1): "Hide matched" is the AniList-match counterpart of "Hide
- * read" — hides series that already have an `external_id`, for focusing on what Fix Metadata
- * still needs to look at (PLAN.md §9.1). "Show in progress" narrows to partially-read series —
- * the same definition the "Your Page" dashboard's [LibraryViewModel.inProgress] uses. "Show
- * favorites" narrows to hearted series (PLAN.md §10 favorites). "Show completed" narrows to
- * series whose *story* has finished publishing (AniList `status == FINISHED`, [LibraryCard.status])
- * — unrelated to reading progress, so it's a separate filter from "Show in progress"/"Hide read"
- * and a series can match both. */
-enum class LibraryFilter { SHOW_ALL, SHOW_IN_PROGRESS, SHOW_FAVORITES, SHOW_COMPLETED, HIDE_READ, HIDE_MATCHED }
+/** Library filters (PLAN.md §7.1, reworked 2026-12-14): any number can be on at once and a series
+ * must pass all of them (AND); none selected shows everything. [COMPLETE_SERIES] is about the
+ * *story* (AniList `status == FINISHED`), not reading progress, so it combines with the reading
+ * filters. Some pairs can never both hold (Read + Unread, Matched + Unmatched) -- that's AND,
+ * and the shelf just shows its empty state. */
+enum class LibraryFilter { COMPLETE_SERIES, IN_PROGRESS, READ, UNREAD, MATCHED, UNMATCHED, FAVORITES }
+
+fun LibraryFilter.matches(card: LibraryCard): Boolean = when (this) {
+    LibraryFilter.COMPLETE_SERIES -> card.status == "FINISHED"
+    // Same "partially read" definition as [LibraryViewModel.inProgress] (Your Page's feed).
+    LibraryFilter.IN_PROGRESS -> card.isInProgress
+    LibraryFilter.READ -> card.chapterCount > 0 && card.unreadCount == 0
+    LibraryFilter.UNREAD -> card.unreadCount == card.chapterCount && card.startedCount == 0
+    LibraryFilter.MATCHED -> card.externalId != null
+    LibraryFilter.UNMATCHED -> card.externalId == null
+    LibraryFilter.FAVORITES -> card.favorite
+}
+
+fun Set<LibraryFilter>.matches(card: LibraryCard): Boolean = all { it.matches(card) }
 
 class LibraryViewModel(
     private val repository: LibraryRepository,
@@ -109,7 +119,15 @@ class LibraryViewModel(
     val query = MutableStateFlow("")
     val sort = MutableStateFlow(prefs.sort)
     val ascending = MutableStateFlow(prefs.ascending)
-    val filter = MutableStateFlow(prefs.filter)
+    val filters = MutableStateFlow(prefs.filters)
+
+    fun toggleFilter(filter: LibraryFilter) {
+        filters.value = if (filter in filters.value) filters.value - filter else filters.value + filter
+    }
+
+    fun clearFilters() {
+        filters.value = emptySet()
+    }
 
     /** Multi-select series for bulk mark read/unread (PLAN.md §7.5). */
     val selectionMode = MutableStateFlow(false)
@@ -149,23 +167,15 @@ class LibraryViewModel(
         val query: String,
         val sortMode: SortMode,
         val ascending: Boolean,
-        val filter: LibraryFilter,
+        val filters: Set<LibraryFilter>,
     )
 
     val cards: StateFlow<List<LibraryCard>> =
-        combine(allCards, query, sort, ascending, filter, ::FilterInputs)
+        combine(allCards, query, sort, ascending, filters, ::FilterInputs)
             .combine(appPreferences.titleLanguage) { inputs, titleLanguage ->
                 var list = inputs.cards
                 if (inputs.query.isNotBlank()) list = list.filter { it.title.contains(inputs.query, ignoreCase = true) }
-                when (inputs.filter) {
-                    LibraryFilter.SHOW_ALL -> {}
-                    // Same "partially read" definition as [inProgress] (Your Page's feed).
-                    LibraryFilter.SHOW_IN_PROGRESS -> list = list.filter { it.isInProgress }
-                    LibraryFilter.SHOW_FAVORITES -> list = list.filter { it.favorite }
-                    LibraryFilter.SHOW_COMPLETED -> list = list.filter { it.status == "FINISHED" }
-                    LibraryFilter.HIDE_READ -> list = list.filter { it.unreadCount > 0 }
-                    LibraryFilter.HIDE_MATCHED -> list = list.filter { it.externalId == null }
-                }
+                if (inputs.filters.isNotEmpty()) list = list.filter { inputs.filters.matches(it) }
                 val comparator: Comparator<LibraryCard> = when (inputs.sortMode) {
                     // Sorts by whichever title is currently displayed (PLAN.md §9), not always
                     // the file name — normalized the same way `sort_title` is (§10) so ordering
@@ -233,7 +243,7 @@ class LibraryViewModel(
         }
         scope.launch { sort.collect { prefs.sort = it } }
         scope.launch { ascending.collect { prefs.ascending = it } }
-        scope.launch { filter.collect { prefs.filter = it } }
+        scope.launch { filters.collect { prefs.filters = it } }
         scope.launch {
             inProgress.collect { list ->
                 _resumeChapters.value = list.take(JUMP_BACK_IN_COUNT)

@@ -655,11 +655,20 @@ and a **hide-read** toggle.
 **Direction:** one asc/desc toggle beside the selector applies to the active sort, with
 the defaults above, each flippable.
 
-**Library filter** (`LibraryFilter`, a three-way dropdown replacing the original single "Hide
-read" toggle): **Show all**; **Hide read** = hide series whose derived unread count is 0; **Hide
-matched** = hide series that already have an AniList `external_id` (PLAN.md §9), the counterpart
-of "Hide read" for focusing on what "Fix metadata" (§9.1) still has left to look at. Persisted via
-`LibraryPreferences.filter` (defaults to Show all).
+**Library filters** (`LibraryFilter`, reworked 2026-12-14 from a single-choice dropdown into a
+multi-select). The Filter button's menu has **Clear all** plus seven checkable filters, and every
+ticked filter must hold (AND; none ticked = show all). The menu stays open while ticking, the
+button reads "Filter · N", and the shelf heading lists the active filters.
+- **Complete series**: the story has finished publishing (`status == FINISHED`), not reading progress.
+- **In progress**: `LibraryCard.isInProgress`, the same definition as Your Page.
+- **Read**: has chapters and none unread.
+- **Unread**: no chapter completed or started.
+- **Matched / Unmatched**: has / lacks a metadata `external_id` (§9).
+- **Favorites**: hearted.
+Contradictory pairs (Read + Unread, Matched + Unmatched) just show the empty shelf. Persisted as
+`LibraryPreferences.filters` (key `library.filters`, comma-separated). The old single
+`library.filter` value is migrated once on read; its "Show unread" (hide fully read) has no
+counterpart and is dropped.
 
 ### 7.2 Cover progress badge
 
