@@ -1677,6 +1677,12 @@ lists what the code needs; the first real-Mac `.dmg` crashed on launch with
 `suggestRuntimeModules` when adding JVM dependencies. Verified on Oli's Mac 2026-12-13: the
 `.dmg` builds (Homebrew JDK 17 with `checkJdkVendor=false`), installs and launches.
 
+**Debug section.** Settings' "Debug" section (view/export/import/clear the Drive sync JSON) is
+gated on `AppGraph.isDebugBuild`, which Android takes from `BuildConfig.DEBUG`. Desktop never set
+it, so the section never showed on the Mac. A `.dmg` has no build type, so `-Dyomidojo.debugTools`
+(Gradle property `yomidojo.debugTools`, default `true`) is baked into the launcher. Release
+workflow `.dmg`s pass `false`. As on Android, the section also needs Google sync signed in.
+
 **App icon.** `composeApp/icons/YomiDojo.icns` (bundle icon) and desktop resource
 `yomidojo-icon.png` (window icon for `./gradlew run`) are generated from
 `docs/app-icon-source.png`, placed on Apple's grid (824px rounded square, radius 185, centred on a

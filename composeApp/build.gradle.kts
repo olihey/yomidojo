@@ -252,6 +252,11 @@ compose.desktop {
             "-Dyomidojo.google.clientId=$googleOAuthClientId",
             "-Dyomidojo.google.clientSecret=$googleOAuthClientSecret",
             "-Dyomidojo.microsoft.clientId=$microsoftOAuthClientId",
+            // The Settings "Debug" section (view/export/import/clear the Drive sync JSON) -- the
+            // desktop counterpart of Android's BuildConfig.DEBUG, since a .dmg has no build type.
+            // On for local builds (`run`, a hand-built .dmg); the release workflow passes
+            // -Pyomidojo.debugTools=false so published .dmgs don't show it.
+            "-Dyomidojo.debugTools=${providers.gradleProperty("yomidojo.debugTools").getOrElse("true")}",
         )
         nativeDistributions {
             targetFormats(TargetFormat.Dmg)

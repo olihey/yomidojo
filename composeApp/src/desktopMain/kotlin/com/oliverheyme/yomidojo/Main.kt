@@ -151,6 +151,8 @@ fun main() {
         importProgressJson = { json -> if (googleAuth.isSignedIn()) drive().pushRawProgressJson(json) },
         importMetadataAliasesJson = { json -> if (googleAuth.isSignedIn()) drive().pushRawMetadataAliasesJson(json) },
         importFavoritesJson = { json -> if (googleAuth.isSignedIn()) drive().pushRawFavoritesJson(json) },
+        // Was never passed on desktop, so the Debug section (JSON view/export/import) never showed.
+        isDebugBuild = System.getProperty("yomidojo.debugTools") == "true",
     )
 
     application {
