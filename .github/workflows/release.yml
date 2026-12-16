@@ -145,18 +145,6 @@ jobs:
           MACOS_CERTIFICATE_P12_BASE64: ${{ secrets.MACOS_CERTIFICATE_P12_BASE64 }}
           MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
         run: |
-          # TEMP self-test (removed before merge): a throwaway self-signed certificate.
-          if [ -z "$MACOS_CERTIFICATE_P12_BASE64" ] && [ "${{ github.event_name }}" = "pull_request" ]; then
-            d="$RUNNER_TEMP/selftest"; mkdir -p "$d"
-            printf '%s\n' '[req]' 'distinguished_name = dn' 'x509_extensions = ext' 'prompt = no' \
-              '[dn]' 'CN = Developer ID Application: YomiDojo Self-Signed' \
-              '[ext]' 'basicConstraints = critical,CA:false' 'keyUsage = critical,digitalSignature' \
-              'extendedKeyUsage = critical,codeSigning' > "$d/cert.cnf"
-            /usr/bin/openssl version
-            /usr/bin/openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -config "$d/cert.cnf" -keyout "$d/key.pem" -out "$d/cert.pem"
-            /usr/bin/openssl pkcs12 -export -inkey "$d/key.pem" -in "$d/cert.pem" -name "YomiDojo Self-Signed" -out "$d/s.p12" -passout pass:selftest
-            MACOS_CERTIFICATE_P12_BASE64="$(base64 -i "$d/s.p12")"; MACOS_CERTIFICATE_PASSWORD=selftest
-          fi
           if [ -z "$MACOS_CERTIFICATE_P12_BASE64" ]; then
             echo "MAC_SIGN=false" >> "$GITHUB_ENV"
             echo "::warning::MACOS_CERTIFICATE_P12_BASE64 not set: the .dmg is ad-hoc signed (Gatekeeper warns, Keychain re-prompts after each update)."
