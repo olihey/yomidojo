@@ -83,8 +83,50 @@ Everything below is optional. Add secrets under Settings → Secrets and variabl
 |---|---|
 | `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`, `MICROSOFT_OAUTH_CLIENT_ID` | Google Drive / OneDrive sign-in in the built apps (same values as `local.properties`). Without them those sign-ins say "not set up". |
 | `ANDROID_KEYSTORE_BASE64` (`base64 -i release.jks`), `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD` | A signed, minified **release** APK. Without them the Release gets the debug-signed APK (`…-debug.apk`), which sideloads fine but can't go to Play and can't update a release-signed install. |
-| `MACOS_CERTIFICATE_P12_BASE64` (Developer ID Application cert + key exported as .p12, base64), `MACOS_CERTIFICATE_PASSWORD`, `MACOS_SIGNING_IDENTITY` (e.g. `Developer ID Application: Name (TEAMID)`), `APPLE_ID`, `APPLE_TEAM_ID`, `APPLE_APP_PASSWORD` (app-specific password) | A signed + notarized `.dmg`. Needs a paid Apple Developer account. Without them the `.dmg` is unsigned (`…-unsigned.dmg`): open it via right-click → Open, or `xattr -dr com.apple.quarantine /Applications/YomiDojo.app`. |
+| `MACOS_CERTIFICATE_P12_BASE64`, `MACOS_CERTIFICATE_PASSWORD` (optional `MACOS_SIGNING_IDENTITY`) | A **signed** `.dmg` with the self-signed certificate below: Keychain items and Local Network permission stay granted across updates. Gatekeeper still warns on first open (right-click → Open, or `xattr -dr com.apple.quarantine /Applications/YomiDojo.app`). Without them the `.dmg` is ad-hoc signed (`…-unsigned.dmg`) and every new build asks again for Keychain access. |
+| plus `APPLE_ID`, `APPLE_TEAM_ID`, `APPLE_APP_PASSWORD` (with a Developer ID Application certificate in the `MACOS_*` secrets and `MACOS_SIGNING_IDENTITY` = `Developer ID Application: Name (TEAMID)`) | Signed **and notarized**, no Gatekeeper warning. Needs a paid Apple Developer account. |
 
 The `.dmg` is Apple Silicon only (built on the `macos-latest` runner). The version shown inside the apps
 still comes from `versionName` / `packageVersion` in `composeApp/build.gradle.kts`; bump those
 before tagging.
+
+### Self-signed Mac certificate (one-time, on the Mac)
+
+One certificate signs both the CI `.dmg` and your local builds, so updating from either keeps
+the Keychain and Local Network grants. Keep the `.p12` and its password somewhere safe (password
+manager): a new certificate means one more round of "Allow" prompts.
+
+```sh
+mkdir -p ~/yomidojo-cert && cd ~/yomidojo-cert
+printf '%s\n' '[req]' 'distinguished_name = dn' 'x509_extensions = ext' 'prompt = no' \
+  '[dn]' 'CN = Developer ID Application: YomiDojo Self-Signed' \
+  '[ext]' 'basicConstraints = critical,CA:false' 'keyUsage = critical,digitalSignature' \
+  'extendedKeyUsage = critical,codeSigning' > cert.cnf
+# /usr/bin/openssl (LibreSSL) writes a .p12 that macOS can import; Homebrew OpenSSL 3 would need -legacy.
+/usr/bin/openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -config cert.cnf -keyout key.pem -out cert.pem
+/usr/bin/openssl pkcs12 -export -inkey key.pem -in cert.pem -name "YomiDojo Self-Signed" -out yomidojo-signing.p12   # asks you to pick a password
+security import yomidojo-signing.p12 -k ~/Library/Keychains/login.keychain-db -T /usr/bin/codesign   # asks for that password
+rm key.pem
+security find-certificate -c "YomiDojo Self-Signed" >/dev/null && echo "certificate is in the login keychain"
+base64 -i yomidojo-signing.p12 | pbcopy   # clipboard = the MACOS_CERTIFICATE_P12_BASE64 secret
+```
+
+Then add two repository secrets (Settings → Secrets and variables → Actions):
+`MACOS_CERTIFICATE_P12_BASE64` (paste the clipboard) and `MACOS_CERTIFICATE_PASSWORD` (the password
+you picked). `MACOS_SIGNING_IDENTITY` isn't needed; it defaults to the name above. The Common Name
+starts with `Developer ID Application: ` only because Compose adds that prefix to whatever identity
+it's given; Apple doesn't trust this certificate, so Gatekeeper still warns on first open.
+
+**Local builds with the same certificate:** add to your user `~/.gradle/gradle.properties` (not the
+repo's `gradle.properties`):
+
+```properties
+compose.desktop.mac.sign=true
+compose.desktop.mac.signing.identity=Developer ID Application: YomiDojo Self-Signed
+```
+
+`./gradlew :composeApp:packageDmg` then signs with it. If macOS asks to let `codesign` use the key,
+choose "Always Allow". Check an installed app with `codesign -dv /Applications/YomiDojo.app 2>&1 |
+grep Authority` (should show `Authority=Developer ID Application: YomiDojo Self-Signed`). The first
+signed build still asks for Keychain access once, because it replaces an ad-hoc signed one; updates
+after that don't.

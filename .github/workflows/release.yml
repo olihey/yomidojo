@@ -10,7 +10,10 @@ name: Release
 #
 # Signing is optional and switched on per platform by repository secrets (see docs/DEV_SETUP.md
 # "Release builds"). Without them the APK is the debug-signed build (installs fine via sideload,
-# can't go to Play) and the .dmg is unsigned (Gatekeeper warns on first open).
+# can't go to Play) and the .dmg is ad-hoc signed (Gatekeeper warns on first open, and every new
+# build has to be re-allowed in the Keychain). The Mac certificate can be a self-signed one (signed,
+# not notarized: Keychain items and Local Network permission survive updates, Gatekeeper still
+# warns once) or a paid Developer ID (also notarized when the APPLE_* secrets are set).
 on:
   push:
     tags: [ 'v*' ]
@@ -135,16 +138,16 @@ jobs:
             echo "MICROSOFT_OAUTH_CLIENT_ID=$MICROSOFT_OAUTH_CLIENT_ID"
           } > local.properties
 
-      # Developer ID signing + notarization, only when the certificate secret exists. The
+      # Code signing, only when the certificate secret exists (self-signed or Developer ID). The
       # certificate goes into a throwaway keychain that is deleted at the end of the job.
-      - name: Import Developer ID certificate
+      - name: Import signing certificate
         env:
           MACOS_CERTIFICATE_P12_BASE64: ${{ secrets.MACOS_CERTIFICATE_P12_BASE64 }}
           MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
         run: |
           if [ -z "$MACOS_CERTIFICATE_P12_BASE64" ]; then
             echo "MAC_SIGN=false" >> "$GITHUB_ENV"
-            echo "::warning::MACOS_CERTIFICATE_P12_BASE64 not set: the .dmg is unsigned and Gatekeeper will warn on first open."
+            echo "::warning::MACOS_CERTIFICATE_P12_BASE64 not set: the .dmg is ad-hoc signed (Gatekeeper warns, Keychain re-prompts after each update)."
             exit 0
           fi
           keychain="$RUNNER_TEMP/signing.keychain-db"
@@ -163,20 +166,34 @@ jobs:
 
       - name: Build DMG
         env:
-          MACOS_SIGNING_IDENTITY: ${{ secrets.MACOS_SIGNING_IDENTITY }}
+          # Compose prepends "Developer ID Application: " to the identity unless it already starts
+          # with it, so the self-signed certificate's Common Name carries that prefix too
+          # (docs/DEV_SETUP.md). The default matches the certificate made by those steps.
+          MACOS_SIGNING_IDENTITY: ${{ secrets.MACOS_SIGNING_IDENTITY || 'Developer ID Application: YomiDojo Self-Signed' }}
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
         run: |
           if [ "$MAC_SIGN" = "true" ]; then
             # Compose Multiplatform's documented signing/notarization Gradle properties.
-            ./gradlew :composeApp:packageDmg :composeApp:notarizeDmg --stacktrace -Pyomidojo.debugTools=false \
-              -Pcompose.desktop.mac.sign=true \
-              -Pcompose.desktop.mac.signing.identity="$MACOS_SIGNING_IDENTITY" \
-              -Pcompose.desktop.mac.signing.keychain="$MAC_KEYCHAIN" \
-              -Pcompose.desktop.mac.notarization.appleID="$APPLE_ID" \
-              -Pcompose.desktop.mac.notarization.password="$APPLE_APP_PASSWORD" \
-              -Pcompose.desktop.mac.notarization.teamID="$APPLE_TEAM_ID"
+            sign_args=(
+              -Pcompose.desktop.mac.sign=true
+              -Pcompose.desktop.mac.signing.identity="$MACOS_SIGNING_IDENTITY"
+              -Pcompose.desktop.mac.signing.keychain="$MAC_KEYCHAIN"
+            )
+            if [ -n "$APPLE_ID" ]; then
+              ./gradlew :composeApp:packageDmg :composeApp:notarizeDmg --stacktrace -Pyomidojo.debugTools=false \
+                "${sign_args[@]}" \
+                -Pcompose.desktop.mac.notarization.appleID="$APPLE_ID" \
+                -Pcompose.desktop.mac.notarization.password="$APPLE_APP_PASSWORD" \
+                -Pcompose.desktop.mac.notarization.teamID="$APPLE_TEAM_ID"
+            else
+              # Self-signed: a stable signature, but Apple won't notarize it.
+              ./gradlew :composeApp:packageDmg --stacktrace -Pyomidojo.debugTools=false "${sign_args[@]}"
+            fi
+            app=$(ls -d composeApp/build/compose/binaries/main/app/*.app | head -n 1)
+            codesign --verify --deep --strict --verbose=2 "$app"
+            codesign -d -r- "$app"
             suffix=""
           else
             ./gradlew :composeApp:packageDmg --stacktrace -Pyomidojo.debugTools=false
