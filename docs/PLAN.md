@@ -1664,12 +1664,22 @@ instead of `android.util.Xml`. Image decoding is the one per-platform seam insid
 - **Tall pages:** `DecodedImageCache` keeps the decoded Skia image of the last two sliced pages so
   their bands share one decode (the desktop `RegionDecoderCache`).
 
-Still open: a Developer ID signature + notarization for the `.dmg` (Gatekeeper warns today). 
+Still open: a Developer ID signature + notarization for the `.dmg` (Gatekeeper warns today; self-signed for now, see below).
 **Release builds (2026-12-13).** `.github/workflows/release.yml` builds the APK (ubuntu) and an
 arm64 `.dmg` (`macos-latest` runner) and attaches both to a GitHub Release. Trigger: push a `v*` tag
 (public Release), or run it by hand with a tag (draft Release) or without one (artifacts only).
 Signing is opt-in by repository secrets: without `ANDROID_KEYSTORE_*` the APK is the debug build;
 without `MACOS_CERTIFICATE_*` / `APPLE_*` the `.dmg` is unsigned. Secret list in DEV_SETUP.md.
+
+**Self-signed Mac signing (decision, 2026-12-16).** No paid Developer ID for now: the `.dmg` is
+signed with a stable self-signed certificate (`MACOS_CERTIFICATE_*` secrets without `APPLE_*` means
+sign but skip notarization). Ad-hoc signatures change every build, so macOS treated each update as a
+new app: Keychain items (SMB passwords, Drive tokens via java-keyring) prompted again and Local
+Network permission reset. With one certificate the designated requirement stays the same across
+builds. Gatekeeper still warns on first open. Compose forces a `Developer ID Application: ` prefix
+on the identity, so the certificate's Common Name is `Developer ID Application: YomiDojo
+Self-Signed`. Local `packageDmg` on the Mac uses the same certificate via `~/.gradle/gradle.properties`
+(steps in DEV_SETUP.md), so CI and local builds can replace each other without prompts.
 
 **Runtime modules.** The `.dmg` bundles a jlink-trimmed JRE, so `nativeDistributions.modules(...)`
 lists what the code needs; the first real-Mac `.dmg` crashed on launch with
