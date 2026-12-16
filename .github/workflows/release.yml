@@ -181,7 +181,7 @@ jobs:
           # Compose prepends "Developer ID Application: " to the identity unless it already starts
           # with it, so the self-signed certificate's Common Name carries that prefix too
           # (docs/DEV_SETUP.md). The default matches the certificate made by those steps.
-          MACOS_SIGNING_IDENTITY: ${{ secrets.MACOS_SIGNING_IDENTITY || 'Developer ID Application: YomiDojo Self-Signed' }}
+          MACOS_SIGNING_IDENTITY: "${{ secrets.MACOS_SIGNING_IDENTITY || 'Developer ID Application: YomiDojo Self-Signed' }}"
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
